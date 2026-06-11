@@ -8,33 +8,36 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem('ft_token');
-    if (token) {
-      api.me()
-        .then((data) => setUser(data.user))
-        .catch(() => localStorage.removeItem('ft_token'))
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+    // Check if user is logged in by calling /api/auth/me
+    // The backend will read the httpOnly cookie automatically
+    api.me()
+      .then((data) => setUser(data.user))
+      .catch(() => {
+        // User not logged in, that's ok
+        setUser(null);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (email, password) => {
     const data = await api.login({ email, password });
-    localStorage.setItem('ft_token', data.token);
+    // Token is now in httpOnly cookie, just set user state
     setUser(data.user);
     return data.user;
   }, []);
 
   const register = useCallback(async (body) => {
     const data = await api.register(body);
-    localStorage.setItem('ft_token', data.token);
+    // Token is now in httpOnly cookie, just set user state
     setUser(data.user);
     return data.user;
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('ft_token');
+  const logout = useCallback(async () => {
+    // Call logout endpoint to clear httpOnly cookie
+    try {
+      await api.logout();
+    } catch { /* ignore */ }
     setUser(null);
   }, []);
 

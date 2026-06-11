@@ -113,7 +113,24 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
   const isFav = favIds && favIds.includes(item.id);
   const isInactive = isSold || isDelisted;
 
-  // Format VND price
+  // Format relative time (e.g., "5 min ago", "3 hr ago", "2d ago")
+  const formatTimeAgo = (dateStr) => {
+    if (!dateStr) return '';
+    const now = new Date();
+    const date = new Date(dateStr);
+    const diffMs = now - date;
+    const diffMin = Math.floor(diffMs / 60000);
+    const diffHr = Math.floor(diffMs / 3600000);
+    const diffDay = Math.floor(diffMs / 86400000);
+
+    if (diffMin < 60) return `${diffMin} min ago`;
+    if (diffHr < 24) return `${diffHr} hr ago`;
+    return `${diffDay}d ago`;
+  };
+
+  const timeDisplay = formatTimeAgo(item.lastModifiedAt || item.createdAt);
+
+  // Format price
   const fmtVND = (p) => {
     const n = Number(p);
     if (isNaN(n)) return p;
@@ -152,6 +169,7 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
         opacity: isInactive ? 0.4 : 1,
         filter: isInactive ? 'grayscale(0.85)' : 'none',
         position: 'relative',
+        zIndex: hov ? 10 : 1,
       }}>
         {/* IMAGE AREA */}
         <div onClick={() => onView(item)} style={{
@@ -173,6 +191,18 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
           <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '50%',
             background: 'linear-gradient(to top, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.15) 50%, transparent 100%)',
             pointerEvents: 'none', zIndex: 1 }} />
+          
+          {/* Time display */}
+          {timeDisplay && (
+            <div style={{
+              position: 'absolute', bottom: '8px', left: '10px', zIndex: 2,
+              fontSize: '10px', fontWeight: '600', color: 'rgba(255,255,255,0.8)',
+              background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)',
+              padding: '2px 6px', borderRadius: '4px', pointerEvents: 'none'
+            }}>
+              {timeDisplay}
+            </div>
+          )}
 
           {/* Favorite button */}
           {user && !isOwner && !isDelisted && (
@@ -210,12 +240,20 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
 
         {/* CONTENT AREA */}
         <div style={{ padding: '14px 15px 15px' }}>
-          {/* Series label + Fav tag */}
+          {/* IP名称-系列 label + Fav tag */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
             <div style={{
-              fontSize: '10px', fontWeight: '800', letterSpacing: '0.07em', textTransform: 'uppercase',
+              fontSize: '10px', fontWeight: '800', letterSpacing: '0.07em',
               color: isInactive ? 'var(--t3)' : 'var(--pink)',
-            }}>{item.series || '—'}</div>
+            }}>{(() => {
+              const ipObj = item.ipSlug ? findIp(ips, item.ipSlug) : null;
+              const ipName = ipObj ? ipDisplayName(ipObj, lang) : '';
+              const series = item.series || '';
+              if (ipName && series) return `${ipName} - ${series}`;
+              if (ipName) return ipName;
+              if (series) return series;
+              return '—';
+            })()}</div>
             {isFav && (
               <span style={{ fontSize: '8.5px', fontWeight: '700', color: '#ff1493', background: 'rgba(255,0,144,0.08)', padding: '1px 7px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.18)' }}>
                 {tx.favTag}
@@ -278,8 +316,10 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
             </div>
           </div>
 
-          {/* Contact button */}
-          {!isDelisted && (
+          {/* Contact button — invisible spacer for owner's own listings to keep card height consistent */}
+          {!isDelisted && (isOwner ? (
+            <div style={{ width: '100%', padding: '8px 0', border: '1px solid transparent', borderRadius: '10px', fontSize: '12px', fontWeight: '600', letterSpacing: '0.03em', visibility: 'hidden', pointerEvents: 'none' }}>&nbsp;</div>
+          ) : (
             <button
               onClick={() => { if (!user) { window.history.pushState({ page: 'auth' }, '', '#auth'); window.dispatchEvent(new PopStateEvent('popstate', { state: { page: 'auth' } })); return; } setModal(true); }}
               onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.08)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.4)'; e.currentTarget.style.color = '#ff1493'; e.currentTarget.style.boxShadow = '0 0 14px rgba(255,0,144,0.12)'; }}
@@ -291,7 +331,7 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
                 cursor: 'pointer', transition: 'all 0.2s cubic-bezier(0.33, 1, 0.68, 1)',
                 letterSpacing: '0.03em',
               }}>{tx.contact || 'Contact Seller'}</button>
-          )}
+          ))}
 
           {/* Owner actions */}
           {isOwner && !isInactive && (

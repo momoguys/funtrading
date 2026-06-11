@@ -3,11 +3,27 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 const API = ''; // same origin
 
 function AdminPage() {
-  const [token, setToken] = useState(localStorage.getItem('admin_token') || '');
+  const [token, setToken] = useState(null); // null = checking, 'loggedIn' = logged in, '' = not logged in
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [tab, setTab] = useState('dashboard');
+
+  // Check if already logged in
+  useEffect(() => {
+    fetch('/api/admin/verify', { credentials: 'include' })
+      .then(r => {
+        if (r.ok) return r.json();
+        throw new Error('Not logged in');
+      })
+      .then(d => {
+        setToken('loggedIn');
+        setUsername(d.username);
+      })
+      .catch(() => {
+        setToken('');
+      });
+  }, []);
 
   // Login
   const doLogin = async (e) => {
@@ -17,19 +33,27 @@ function AdminPage() {
       const r = await fetch(`${API}/api/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ username, password }),
       });
       const d = await r.json();
       if (!r.ok) { setLoginError(d.error); return; }
-      localStorage.setItem('admin_token', d.token);
-      setToken(d.token);
+      setToken('loggedIn');
+      setUsername(d.username);
     } catch { setLoginError('Network error'); }
   };
 
-  const doLogout = () => {
-    localStorage.removeItem('admin_token');
+  const doLogout = async () => {
+    try {
+      await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
+    } catch { /* ignore */ }
     setToken('');
+    setUsername('');
   };
+
+  if (token === null) {
+    return <div style={{padding: 40, textAlign: 'center', color: '#888'}}>Loading...</div>;
+  }
 
   if (!token) {
     return (
@@ -59,14 +83,14 @@ function AdminPage() {
         </div>
       </header>
       <main style={styles.main}>
-        {tab === 'dashboard' && <Dashboard token={token} />}
-        {tab === 'users' && <UsersPanel token={token} />}
-        {tab === 'items' && <ItemsPanel token={token} />}
-        {tab === 'reviews' && <ReviewsPanel token={token} />}
-        {tab === 'history' && <HistoryPanel token={token} />}
-        {tab === 'usage' && <UsagePanel token={token} />}
-        {tab === 'tags' && <TagsPanel token={token} />}
-        {tab === 'ips' && <IpsPanel token={token} />}
+        {tab === 'dashboard' && <Dashboard />}
+        {tab === 'users' && <UsersPanel />}
+        {tab === 'items' && <ItemsPanel />}
+        {tab === 'reviews' && <ReviewsPanel />}
+        {tab === 'history' && <HistoryPanel />}
+        {tab === 'usage' && <UsagePanel />}
+        {tab === 'tags' && <TagsPanel />}
+        {tab === 'ips' && <IpsPanel />}
       </main>
     </div>
   );
@@ -84,12 +108,12 @@ const TABS = [
 ];
 
 // ── Dashboard ──
-function Dashboard({ token }) {
+function Dashboard() {
   const [stats, setStats] = useState(null);
   useEffect(() => {
-    fetch('/api/admin/stats', { headers: { Authorization: `Bearer ${token}` } })
+    fetch('/api/admin/stats', { credentials: 'include' })
       .then(r => r.json()).then(setStats);
-  }, [token]);
+  }, []);
 
   if (!stats) return <div>Loading...</div>;
   const cards = [
@@ -119,7 +143,7 @@ function Dashboard({ token }) {
 }
 
 // ── Users Panel ──
-function UsersPanel({ token }) {
+function UsersPanel() {
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -129,15 +153,15 @@ function UsersPanel({ token }) {
 
   const fetchUsers = useCallback(() => {
     const p = new URLSearchParams({ page, limit, search });
-    fetch(`/api/admin/users?${p}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`/api/admin/users?${p}`, { credentials: 'include' })
       .then(r => r.json()).then(d => { setUsers(d.users); setTotal(d.total); });
-  }, [token, page, search]);
+  }, [page, search]);
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
 
   const delUser = async (id) => {
     if (!confirm('Delete this user and all their items?')) return;
-    await fetch(`/api/admin/users/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    await fetch(`/api/admin/users/${id}`, { method: 'DELETE', credentials: 'include' });
     fetchUsers();
   };
 
@@ -166,13 +190,40 @@ function UsersPanel({ token }) {
           ))}
         </tbody>
       </Table>
-      {selected && <UserDetail user={selected} token={token} />}
+      {selected && <UserDetail user={selected} />}
       <Pagination page={page} total={total} limit={limit} onPage={setPage} />
     </div>
   );
 }
 
-function UserDetail({ user, token }) {
+function UserDetail({ user }) {
+  const [verified, setVerified] = useState(user.verified || false);
+  const [updating, setUpdating] = useState(false);
+
+  // Sync verified state when user prop changes
+  useEffect(() => {
+    setVerified(user.verified || false);
+  }, [user.verified]);
+
+  const toggleVerified = async () => {
+    setUpdating(true);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}/verified`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ verified: !verified }),
+      });
+      if (res.ok) {
+        setVerified(!verified);
+      }
+    } catch (e) {
+      console.error('Failed to update verified:', e);
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   return (
     <div style={{ ...styles.card, marginTop: 16, padding: 20 }}>
       <h3 style={{ margin: '0 0 12px 0' }}>{user.username} Details</h3>
@@ -182,7 +233,20 @@ function UserDetail({ user, token }) {
         <div><b>Email:</b> {user.email}</div>
         <div><b>Region:</b> {user.region || '-'}</div>
         <div><b>Bio:</b> {user.bio || '-'}</div>
-        <div><b>Verified:</b> {user.verified ? 'Yes' : 'No'}</div>
+        <div><b>Verified:</b> 
+          <button 
+            onClick={toggleVerified} 
+            disabled={updating}
+            style={{
+              ...styles.actionBtn,
+              background: verified ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
+              color: verified ? '#22c55e' : '#ef4444',
+              border: `1px solid ${verified ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`,
+            }}
+          >
+            {verified ? 'Yes' : 'No'} {updating ? '...' : ''}
+          </button>
+        </div>
         <div><b>Rating:</b> {user.rating} ({user.reviewCount} reviews)</div>
         <div><b>Items:</b> {user.itemCount}</div>
         <div><b>FB:</b> {user.fb || '-'}</div>

@@ -17,12 +17,28 @@ function verifyToken(token) {
 }
 
 function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  // Try to get token from cookie first, then from Authorization header (for API clients)
+  let token = null;
+  
+  // Check cookie (parsed by cookie-parser middleware)
+  if (req.cookies && req.cookies['ft_token']) {
+    token = req.cookies['ft_token'];
+  }
+  
+  // Fallback to Authorization header (for API clients)
+  if (!token) {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice(7);
+    }
+  }
+  
+  if (!token) {
     return res.status(401).json({ error: 'No token provided' });
   }
+  
   try {
-    const decoded = verifyToken(authHeader.slice(7));
+    const decoded = verifyToken(token);
     req.userId = decoded.userId;
     next();
   } catch (e) {

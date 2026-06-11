@@ -15,15 +15,6 @@ const RE_PASSWORD = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};
 // Supports Vietnamese (e.g. Trần, Nguyễn), Chinese (e.g. 小明), English
 const RE_USERNAME = /^[\p{L}\p{N} _-]{5,30}$/u;
 
-// Check if username has repeated consecutive characters (e.g. "aaa", "111", "あああ")
-function hasRepeatedChars(name) {
-  if (!name || name.length < 2) return false;
-  for (let i = 1; i < name.length; i++) {
-    if (name[i] === name[i - 1]) return true;
-  }
-  return false;
-}
-
 // Title: 2-80 chars, must contain at least one letter/digit (not all special chars/spaces)
 const RE_TITLE = /^(?=.*[\p{L}\p{N}])[\p{L}\p{N}\p{P}\p{Z}\p{S}]{2,80}$/u;
 
@@ -83,7 +74,6 @@ export const isPassword = (v, tx) => {
 
 export const isUsername = (v, tx) => {
   if (!v || !RE_USERNAME.test(v)) return tx.valUsername;
-  if (hasRepeatedChars(v)) return tx.valUsernameRepeat;
   return true;
 };
 

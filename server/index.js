@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const cookieParser = require('cookie-parser');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
@@ -18,10 +19,26 @@ const PORT = process.env.PORT || 3001;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 // ── Security Middleware ──
+const isProduction = IS_PRODUCTION;
 app.use(helmet({
-  contentSecurityPolicy: false,
-  crossOriginResourcePolicy: false,
+  contentSecurityPolicy: isProduction ? {
+    directives: {
+      defaultSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: ["'self'"],
+      imgSrc: ["'self'", "data:", "https:"],
+      connectSrc: ["'self'"],
+      fontSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      mediaSrc: ["'self'"],
+      frameSrc: ["'none'"],
+    },
+  } : false, // Disable CSP in development for easier debugging
+  crossOriginResourcePolicy: { policy: "cross-origin" },
 }));
+
+// Cookie parser (needed for req.cookies)
+app.use(cookieParser());
 
 // CORS: restrict in production
 const corsOriginsRaw = (process.env.CORS_ORIGINS || '').trim();
@@ -160,7 +177,16 @@ app.post('/api/auth/register', (req, res) => {
     const user = getOne('SELECT * FROM users WHERE id = ?', [id]);
     const token = generateToken(user.id);
     const u = formatUser(user);
-    res.json({ token, user: u });
+    
+    // Set httpOnly cookie
+    res.cookie('ft_token', token, {
+      httpOnly: true,
+      secure: IS_PRODUCTION,
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+    });
+    
+    res.json({ user: u });
   } catch (e) {
     console.error('Register error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -175,11 +201,25 @@ app.post('/api/auth/login', (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
     const token = generateToken(user.id);
-    res.json({ token, user: formatUser(user) });
+    
+    // Set httpOnly cookie
+    res.cookie('ft_token', token, {
+      httpOnly: true,
+      secure: IS_PRODUCTION,
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+    });
+    
+    res.json({ user: formatUser(user) });
   } catch (e) {
     console.error('Login error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
   }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  res.clearCookie('ft_token');
+  res.json({ success: true });
 });
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
@@ -263,15 +303,16 @@ app.get('/api/items', (req, res) => {
     if (ip) { query += ' AND i.ip_slug = ?'; params.push(ip); }
     if (search) {
       const s = `%${search}%`;
-      // Search: title + series + PID + category_slug + ip_slug
-      // Also search IP aliases and character aliases via subqueries
+      // Search: title + series + PID + description + type + character_name + tags + condition
+      // Also search categories, IPs, characters, tag synonyms, IP/character aliases
       query += ` AND (
-        i.title LIKE ? OR i.series LIKE ? OR i.pid LIKE ? OR i.tags LIKE ?
+        i.title LIKE ? OR i.series LIKE ? OR i.pid LIKE ? OR i.description LIKE ?
+        OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i.condition LIKE ?
         OR i.category_slug IN (SELECT slug FROM categories WHERE name_en LIKE ? OR name_zh LIKE ? OR name_vi LIKE ?)
         OR i.ip_slug IN (SELECT slug FROM ips WHERE name_en LIKE ? OR name_zh LIKE ? OR name_vi LIKE ?)
         OR i.ip_slug IN (SELECT ip_slug FROM characters WHERE name_en LIKE ? OR name_zh LIKE ? OR name_vi LIKE ?)
       )`;
-      params.push(s, s, s, s, s, s, s, s, s, s, s, s);
+      params.push(s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s);
 
       // Also search via tag synonyms
       const matchingTags = getAll(
@@ -361,8 +402,8 @@ app.post('/api/items', authMiddleware, (req, res) => {
     const h = 180 + Math.floor(Math.random() * 120);
     // Generate PID: use the upcoming id (we'll get it after insert)
     const id = runInsert(
-      'INSERT INTO items (seller_id, type, series, character_name, title, description, tags, condition, price, currency, price_value, delivery, quantity, gradient, height, created_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [req.userId, type, series || '', character || '', title, desc || '', JSON.stringify(tags || []), condition || '', price, currency || 'VND', priceValue || 0, delivery || '', quantity || 1, JSON.stringify(gradient || ['#333', '#555']), h, now,
+      'INSERT INTO items (seller_id, type, series, character_name, title, description, tags, condition, price, currency, price_value, delivery, quantity, gradient, height, created_at, last_modified_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [req.userId, type, series || '', character || '', title, desc || '', JSON.stringify(tags || []), condition || '', price, currency || '₫', priceValue || 0, delivery || '', quantity || 1, JSON.stringify(gradient || ['#333', '#555']), h, now, now,
        categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', conditionKey || '', JSON.stringify(tagSlugs || [])]
     );
     // Set PID based on the newly created id
@@ -408,7 +449,8 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
     const newPriceValue = priceValue !== undefined ? priceValue : item.price_value;
 
     // Track price change in both price_history and edit_history
-    if (newPrice !== item.price || newPriceValue !== item.price_value) {
+    const priceChanged = newPrice !== item.price || newPriceValue !== item.price_value;
+    if (priceChanged) {
       runAndSave(
         'INSERT INTO price_history (item_id, old_price, old_price_value, new_price, new_price_value, changed_at) VALUES (?, ?, ?, ?, ?, ?)',
         [req.params.id, item.price, item.price_value, newPrice, newPriceValue, now]
@@ -417,8 +459,14 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
     }
 
     // Track description change
-    if (desc !== undefined && desc !== item.description) {
+    const descChanged = desc !== undefined && desc !== item.description;
+    if (descChanged) {
       trackChange('description', item.description, desc);
+    }
+
+    // Update last_modified_at if price or description changed
+    if (priceChanged || descChanged) {
+      runAndSave('UPDATE items SET last_modified_at = ? WHERE id = ?', [now, req.params.id]);
     }
 
     // Track title change
@@ -649,6 +697,7 @@ function formatItem(row) {
     delistReason: row.delist_reason || '',
     delistAt: row.delist_at || '',
     createdAt: row.created_at,
+    lastModifiedAt: row.last_modified_at || '',
     // New data-driven fields
     categorySlug: row.category_slug || '',
     ipSlug: row.ip_slug || '',

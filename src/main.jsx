@@ -36,7 +36,7 @@ const PageLoader = () => (
 function PriceEditModal({ item, tx, onClose, onSaved }) {
   const rawPrice = String(item.price || '').replace(/[^0-9.]/g, '');
   const [price, setPrice] = useState(rawPrice);
-  const [currency, setCurrency] = useState(item.currency && ['VND', 'NT$', 'USD'].indexOf(item.currency) >= 0 ? ['VND', 'NT$', 'USD'].indexOf(item.currency) : 0);
+  const [currency, setCurrency] = useState(item.currency && ['₫', 'NT$', 'USD'].indexOf(item.currency) >= 0 ? ['₫', 'NT$', 'USD'].indexOf(item.currency) : 0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 

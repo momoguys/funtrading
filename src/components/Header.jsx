@@ -6,7 +6,6 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
   const NAV = [
     { k: 'home', l: tx.homeNav },
     { k: 'post', l: tx.postNav },
-    { k: 'profile', l: tx.profileNav },
   ];
 
   const btnBase = {

@@ -16,17 +16,11 @@ export function Stars({ r, sz = 12 }) {
 
 /* ── TrustBadge ── */
 export function TrustBadge({ s, vTx, compact }) {
-  const verified = s.v !== undefined ? s.v : (s.verified || s.isVerified);
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
       <Stars r={s.r || s.rating || 0} />
       <span style={{ fontSize: '12px', fontWeight: '700' }}>{(s.r || s.rating || 0).toFixed(1)}</span>
       {!compact && <span style={{ fontSize: '11px', color: 'var(--t3)' }}>({s.n || s.reviewCount || 0})</span>}
-      {verified && (
-        <span style={{ fontSize: '10px', fontWeight: '700', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', padding: '2px 7px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.25)' }}>
-          {vTx}
-        </span>
-      )}
     </div>
   );
 }

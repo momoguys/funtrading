@@ -6,6 +6,163 @@ import { required, isTitle, isPrice, isQty, maxLen, validate } from '../utils/va
 import { resizeImage } from '../utils/resizeImage';
 import { COND_CMAP, OFFICIALITY_STYLE, ICON_EMOJI } from '../i18n';
 
+/* ── Searchable IP Select ── */
+function IpSelect({ ips, value, onChange, getIpName, lang }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [anim, setAnim] = useState(''); // 'enter' | 'exit' | ''
+  const containerRef = useRef();
+  const inputRef = useRef();
+  const mounted = useRef(false);
+
+  const selectedIp = (ips || []).find(ip => ip.slug === value);
+
+  const filtered = (ips || []).filter(ip => {
+    if (!q.trim()) return true;
+    const low = q.toLowerCase();
+    return (
+      (ip.nameEn || '').toLowerCase().includes(low) ||
+      (ip.nameZh || '').includes(q) ||
+      (ip.nameVi || '').toLowerCase().includes(low) ||
+      (ip.aliases || []).some(a => a.toLowerCase().includes(low))
+    );
+  });
+
+  const close = () => {
+    setAnim('exit');
+    setTimeout(() => {
+      setOpen(false);
+      setQ('');
+      setAnim('');
+    }, 180);
+  };
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        close();
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      requestAnimationFrame(() => setAnim('enter'));
+      setTimeout(() => inputRef.current?.focus(), 80);
+    }
+  }, [open]);
+
+  const handleSelect = (slug) => {
+    onChange(value === slug ? null : slug);
+    close();
+  };
+
+  const handleToggle = () => {
+    if (open) { close(); }
+    else { setOpen(true); }
+  };
+
+  return (
+    <div ref={containerRef} style={{ position: 'relative', marginBottom: '16px' }}>
+      <div
+        onClick={handleToggle}
+        style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          padding: '10px 14px', background: 'var(--s2)',
+          border: `1.5px solid ${open ? '#818cf8' : 'var(--bd)'}`,
+          borderRadius: '10px', cursor: 'pointer',
+          transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+          boxShadow: open ? '0 0 0 2px rgba(129,140,248,0.12)' : 'none',
+          userSelect: 'none',
+        }}>
+        <span style={{
+          fontSize: '13px', fontWeight: selectedIp ? '600' : '400',
+          color: selectedIp ? '#c7d2fe' : 'var(--t3)',
+          transition: 'color 0.18s ease',
+        }}>
+          {selectedIp ? getIpName(selectedIp) : (lang === 'zh' ? '搜尋或選擇 IP...' : lang === 'vi' ? 'Tìm hoặc chọn IP...' : 'Search or select IP...')}
+        </span>
+        <span style={{
+          fontSize: '10px', color: 'var(--t3)',
+          transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
+          transition: 'transform 0.25s cubic-bezier(0.33, 1, 0.68, 1)',
+        }}>▼</span>
+      </div>
+
+      {/* Dropdown — always mounted, animated in/out */}
+      <div style={{
+        position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100,
+        marginTop: '4px', background: 'var(--s1)', border: '1px solid var(--bd)',
+        borderRadius: '12px', overflow: 'hidden',
+        boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
+        maxHeight: '320px', display: 'flex', flexDirection: 'column',
+        opacity: anim === 'enter' ? 1 : 0,
+        transform: anim === 'enter' ? 'translateY(0) scale(1)' : 'translateY(-8px) scale(0.97)',
+        transition: 'opacity 0.18s ease, transform 0.22s cubic-bezier(0.33, 1, 0.68, 1)',
+        pointerEvents: anim === 'enter' ? 'auto' : 'none',
+        transformOrigin: 'top center',
+      }}>
+        <div style={{ padding: '8px 10px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+          <input
+            ref={inputRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={lang === 'zh' ? '輸入關鍵字篩選...' : lang === 'vi' ? 'Nhập để lọc...' : 'Type to filter...'}
+            style={{
+              width: '100%', padding: '8px 12px', background: 'var(--s2)',
+              border: '1px solid var(--bd)', borderRadius: '8px',
+              color: 'var(--t1)', fontSize: '12px', outline: 'none',
+              boxSizing: 'border-box',
+              transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+            }}
+            onFocus={(e) => {
+              e.currentTarget.style.borderColor = '#818cf8';
+              e.currentTarget.style.boxShadow = '0 0 0 2px rgba(129,140,248,0.1)';
+            }}
+            onBlur={(e) => {
+              e.currentTarget.style.borderColor = 'var(--bd)';
+              e.currentTarget.style.boxShadow = 'none';
+            }}
+            onKeyDown={(e) => { e.stopPropagation(); }}
+          />
+        </div>
+        <div style={{ overflowY: 'auto', flex: 1, padding: '4px' }}>
+          {filtered.length === 0 ? (
+            <div style={{ padding: '16px', textAlign: 'center', fontSize: '12px', color: 'var(--t3)' }}>
+              {lang === 'zh' ? '無匹配結果' : lang === 'vi' ? 'Không có kết quả' : 'No results'}
+            </div>
+          ) : (
+            filtered.map((ip) => {
+              const isSel = ip.slug === value;
+              return (
+                <div
+                  key={ip.slug}
+                  onClick={() => handleSelect(ip.slug)}
+                  style={{
+                    padding: '9px 14px', cursor: 'pointer', borderRadius: '8px',
+                    background: isSel ? 'rgba(99,102,241,0.12)' : 'transparent',
+                    fontSize: '13px', fontWeight: isSel ? '700' : '500',
+                    color: isSel ? '#c7d2fe' : 'var(--t2)',
+                    transition: 'all 0.15s cubic-bezier(0.33, 1, 0.68, 1)',
+                    display: 'flex', alignItems: 'center', gap: '8px',
+                  }}
+                  onMouseEnter={(e) => { if (!isSel) { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.transform = 'translateX(3px)'; } }}
+                  onMouseLeave={(e) => { if (!isSel) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.transform = 'translateX(0)'; } }}
+                >
+                  {isSel && <span style={{ fontSize: '10px' }}>✓</span>}
+                  <span>{getIpName(ip)}</span>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagDefs }) {
   const { user } = useAuth();
   const [step, setStep] = useState(0);
@@ -385,24 +542,15 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
 
               {/* IP selection */}
               <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '9px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                IP / 作品 *
+                IP *
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(100px,1fr))', gap: '6px', marginBottom: '16px' }}>
-                {(ips || []).map((ip) => (
-                  <button key={ip.slug} onClick={() => { sv('ip', f.ip === ip.slug ? null : ip.slug); sv('character', null); }}
-                    onMouseEnter={(e) => { if (f.ip !== ip.slug) e.currentTarget.style.borderColor = 'rgba(255,0,144,0.35)'; }}
-                    onMouseLeave={(e) => { if (f.ip !== ip.slug) e.currentTarget.style.borderColor = 'var(--bd)'; }}
-                    style={{
-                      padding: '8px 10px', background: f.ip === ip.slug ? 'rgba(99,102,241,0.15)' : 'var(--s2)',
-                      border: `1.5px solid ${f.ip === ip.slug ? '#818cf8' : 'var(--bd)'}`,
-                      borderRadius: '10px', cursor: 'pointer', fontSize: '12px', fontWeight: f.ip === ip.slug ? '700' : '500',
-                      color: f.ip === ip.slug ? '#c7d2fe' : 'var(--t2)', textAlign: 'center',
-                      transition: 'all 0.15s',
-                    }}>
-                    {getIpName(ip)}
-                  </button>
-                ))}
-              </div>
+              <IpSelect
+                ips={ips}
+                value={f.ip}
+                onChange={(slug) => { sv('ip', slug); sv('character', null); }}
+                getIpName={getIpName}
+                lang={lang}
+              />
 
               {/* Character selection (if IP has characters) */}
               {ipData && ipData.characters && ipData.characters.length > 0 && (

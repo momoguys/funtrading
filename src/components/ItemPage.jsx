@@ -368,6 +368,9 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                   <div style={{ fontSize: '14px', fontWeight: '700', marginBottom: '3px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <span>{seller.name}</span>
                     {seller.uid && <span style={{ fontSize: '10px', color: 'var(--t3)', fontFamily: 'monospace', opacity: 0.5, fontWeight: '500' }}>{seller.uid}</span>}
+                    {seller.verified && (
+                      <span style={{ fontSize: '10px', fontWeight: '700', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', padding: '2px 7px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.25)' }}>{tx.verified}</span>
+                    )}
                   </div>
                   <TrustBadge s={seller} vTx={tx.verified} />
                 </div>

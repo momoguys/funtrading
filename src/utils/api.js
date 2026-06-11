@@ -1,13 +1,15 @@
 const API_BASE = '/api';
 
 async function request(path, options = {}) {
-  const token = localStorage.getItem('ft_token');
   const headers = { ...options.headers };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
   if (options.body && !(options.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, { 
+    ...options, 
+    headers,
+    credentials: 'include' // Include cookies for httpOnly auth
+  });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Request failed');
   return data;
@@ -17,6 +19,7 @@ export const api = {
   // Auth
   register: (body) => request('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
   me: () => request('/auth/me'),
 
   // Profile

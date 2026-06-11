@@ -32,7 +32,16 @@ function setupAdminRoutes(app) {
         return res.status(401).json({ error: 'Invalid credentials' });
       }
       const token = jwt.sign({ role: 'admin', username }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
-      res.json({ token, username });
+      
+      // Set httpOnly cookie
+      res.cookie('admin_token', token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 24 * 60 * 60 * 1000 // 24 hours
+      });
+      
+      res.json({ username });
     } catch (e) {
       console.error('Admin login error:', e.message);
       res.status(500).json({ error: 'Internal server error' });
@@ -41,12 +50,28 @@ function setupAdminRoutes(app) {
 
   // ── Admin Auth Middleware ──
   const adminAuth = (req, res, next) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    // Try to get token from cookie first, then from Authorization header
+    let token = null;
+    
+    // Check cookie (parsed by cookie-parser middleware)
+    if (req.cookies && req.cookies['admin_token']) {
+      token = req.cookies['admin_token'];
+    }
+    
+    // Fallback to Authorization header
+    if (!token) {
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        token = authHeader.slice(7);
+      }
+    }
+    
+    if (!token) {
       return res.status(401).json({ error: 'No token provided' });
     }
+    
     try {
-      const decoded = jwt.verify(authHeader.slice(7), JWT_SECRET);
+      const decoded = jwt.verify(token, JWT_SECRET);
       if (decoded.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
       req.adminUser = decoded.username;
       next();
@@ -54,6 +79,12 @@ function setupAdminRoutes(app) {
       return res.status(401).json({ error: 'Invalid or expired token' });
     }
   };
+
+  // ── Admin Logout ──
+  app.post('/api/admin/logout', (req, res) => {
+    res.clearCookie('admin_token');
+    res.json({ success: true });
+  });
 
   // ── Verify token ──
   app.get('/api/admin/verify', adminAuth, (req, res) => {
@@ -139,6 +170,25 @@ function setupAdminRoutes(app) {
     }
   });
 
+  // ── Update User Verified Status ──
+  app.put('/api/admin/users/:id/verified', adminAuth, (req, res) => {
+    try {
+      const userId = req.params.id;
+      const { verified } = req.body;
+      
+      if (typeof verified !== 'boolean') {
+        return res.status(400).json({ error: 'verified must be a boolean' });
+      }
+      
+      auditLog('UPDATE_USER_VERIFIED', { userId, verified }, req.adminUser);
+      runAndSave('UPDATE users SET verified = ? WHERE id = ?', [verified ? 1 : 0, userId]);
+      res.json({ success: true, verified });
+    } catch (e) {
+      console.error('Update user verified error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
   // ── Delete User ──
   app.delete('/api/admin/users/:id', adminAuth, (req, res) => {
     try {
@@ -161,9 +211,9 @@ function setupAdminRoutes(app) {
       let whereClause = 'WHERE 1=1';
       const params = [];
       if (search) {
-        whereClause += ' AND (i.title LIKE ? OR i.pid LIKE ? OR i.series LIKE ? OR u.username LIKE ?)';
+        whereClause += ' AND (i.title LIKE ? OR i.pid LIKE ? OR i.series LIKE ? OR i.description LIKE ? OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i.condition LIKE ? OR u.username LIKE ?)';
         const s = `%${search}%`;
-        params.push(s, s, s, s);
+        params.push(s, s, s, s, s, s, s, s, s);
       }
       if (status) {
         whereClause += ' AND i.status = ?';

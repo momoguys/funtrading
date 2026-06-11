@@ -12,8 +12,7 @@
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
     :root{--bg:#0a0a0a;--s1:#111;--s2:#1a1a1a;--s3:#222;--bd:rgba(255,255,255,0.07);--bd2:rgba(255,255,255,0.13);--pink:#FF0090;--t1:#f2f2f2;--t2:#888;--t3:rgba(255,255,255,0.35);}
     body{font-family:'Noto Sans TC','Inter',sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;-webkit-font-smoothing:antialiased;}
-    .masonry{column-count:4;column-gap:16px;}@media(max-width:1280px){.masonry{column-count:3;}}@media(max-width:900px){.masonry{column-count:2;}}@media(max-width:560px){.masonry{column-count:1;}}
-    .mc{break-inside:avoid;-webkit-column-break-inside:avoid;margin-bottom:16px;}
+    .masonry{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-items:start}@media(max-width:1280px){.masonry{grid-template-columns:repeat(3,1fr)}}@media(max-width:900px){.masonry{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.masonry{grid-template-columns:1fr}}
     @keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes scaleIn{from{opacity:0;transform:scale(0.93) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
     ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:4px}
     .nobar::-webkit-scrollbar{display:none}input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}textarea{resize:vertical}
@@ -44,7 +43,7 @@ const R={
     seriesL:'Bộ truyện',charL:'Nhân vật',titleL:'Tiêu đề',descL:'Mô tả',
     seriesPh:'Vd: Kimetsu no Yaiba, Genshin...',charPh:'Nhân vật (tùy chọn)',titlePh:'Tiêu đề (bắt buộc)',descPh:'Tình trạng, phụ kiện, nguồn gốc...',
     tagL:'Thẻ',tagPh:'Nhập thẻ và nhấn Enter',condL:'Tình trạng',conds:['Mới (còn seal)','Mới','Như mới (9/10)','Tốt','Đã dùng (7/10)'],
-    priceL:'Giá bán',pricePh:'Nhập số tiền',curr:['NT$','VND','USD'],shipL:'Giao hàng',ship:['Gặp trực tiếp','Bưu điện','Cả hai'],qtyL:'Số lượng',
+    priceL:'Giá bán',pricePh:'Nhập số tiền',curr:['NT$','₫','USD'],shipL:'Giao hàng',ship:['Gặp trực tiếp','Bưu điện','Cả hai'],qtyL:'Số lượng',
     next:'Tiếp theo',back2:'Quay lại',previewT:'Xem trước',previewN:'⚠ Nền tảng chỉ trao đổi thông tin — không có giao dịch trong nền tảng.',
     submitBtn:'Đăng bán',submitOk:'Đăng thành công ✦',submitSub:'Sản phẩm đã được đăng! Người mua sẽ liên hệ qua kênh đã đăng ký.',
     viewPost:'Xem bài đăng',postAgain:'Đăng tiếp',
@@ -72,12 +71,12 @@ const R={
     avatarHint:'點擊更換大頭貼',displayName:'暱稱',bio:'自我介紹',bioPh:'介紹自己，讓買家更了解您...',
     contactTitle:'聯絡方式',contactHint:'至少填寫一種，買家才能聯絡您',
     fbPh:'https://fb.me/yourpage',linePh:'@your_line_id',igPh:'@your_ig',tgPh:'@your_tg',zaloL:'Zalo',zaloPh:'@your_zalo',socialLogin:'或使用以下方式登入',
-    postTitle:'刊登周邊商品',steps:['上傳圖片','選擇分類','商品詳情','定價設定','確認刊登'],
+    postTitle:'刊登商品',steps:['上傳圖片','選擇分類','商品詳情','定價設定','確認刊登'],
     categories:['吧唧','立牌','公仔','玩偶','畫集','場刊','文具','卡牌','限量套組','其他'],
     seriesL:'作品系列',charL:'角色名稱',titleL:'商品標題',descL:'商品描述',
     seriesPh:'鬼滅之刃、原神...',charPh:'角色名稱（選填）',titlePh:'商品標題（必填）',descPh:'品相、附件、購入來源...',
     tagL:'標籤',tagPh:'輸入標籤後按 Enter',condL:'品相',conds:['全新未拆','全新','9成新','良品','7成新'],
-    priceL:'售價',pricePh:'輸入金額',curr:['NT$','VND','USD'],shipL:'交貨方式',ship:['面交','郵寄','皆可'],qtyL:'數量',
+    priceL:'售價',pricePh:'輸入金額',curr:['NT$','₫','USD'],shipL:'交貨方式',ship:['面交','郵寄','皆可'],qtyL:'數量',
     next:'下一步',back2:'上一步',previewT:'刊登預覽',previewN:'⚠ 本平台僅為資訊交流，不涉及站內資金交易。',
     submitBtn:'確認刊登',submitOk:'刊登成功 ✦',submitSub:'您的商品已發布！買家將透過您設定的聯絡方式與您洽談。',
     viewPost:'查看商品',postAgain:'繼續刊登',
@@ -110,7 +109,7 @@ const R={
     seriesL:'Series',charL:'Character',titleL:'Title',descL:'Description',
     seriesPh:'e.g. Demon Slayer, Genshin...',charPh:'Character (optional)',titlePh:'Item title (required)',descPh:'Condition, accessories, source...',
     tagL:'Tags',tagPh:'Type a tag and press Enter',condL:'Condition',conds:['Brand New (sealed)','Brand New','Like New (9/10)','Good','Used (7/10)'],
-    priceL:'Price',pricePh:'Enter amount',curr:['NT$','VND','USD'],shipL:'Delivery',ship:['Local Meetup','Postal','Both'],qtyL:'Qty',
+    priceL:'Price',pricePh:'Enter amount',curr:['NT$','₫','USD'],shipL:'Delivery',ship:['Local Meetup','Postal','Both'],qtyL:'Qty',
     next:'Next',back2:'Back',previewT:'Preview',previewN:'⚠ Info exchange only — no in-platform payments.',
     submitBtn:'Publish Listing',submitOk:'Listed Successfully ✦',submitSub:'Your item is live. Buyers will contact you via your registered channels.',
     viewPost:'View Listing',postAgain:'List Another',
@@ -176,7 +175,7 @@ const FILTER_FN=[m=>m.type==='卡牌',()=>true,m=>m.type==='吧唧',m=>m.type===
 
 /* ── Shared UI ───────────────────────────────────────────────────────────── */
 function Stars({r,sz=12}){return<div style={{display:'flex',gap:'1px'}}>{[1,2,3,4,5].map(i=><svg key={i} width={sz} height={sz} viewBox="0 0 24 24" fill={i<=Math.round(r)?'#fbbf24':'rgba(255,255,255,0.15)'}><path d="M12 2L14.39 8.26L21 9.27L16.5 13.97L17.77 21L12 17.27L6.23 21L7.5 13.97L3 9.27L9.61 8.26Z"/></svg>)}</div>;}
-function TrustBadge({s,vTx,compact}){return<div style={{display:'flex',alignItems:'center',gap:'5px',flexWrap:'wrap'}}><Stars r={s.r}/><span style={{fontSize:'12px',fontWeight:'700'}}>{s.r.toFixed(1)}</span>{!compact&&<span style={{fontSize:'11px',color:'var(--t3)'}}>({s.n})</span>}{s.v&&<span style={{fontSize:'10px',fontWeight:'700',color:'var(--pink)',background:'rgba(255,0,144,0.1)',padding:'2px 7px',borderRadius:'99px',border:'1px solid rgba(255,0,144,0.25)'}}>{vTx}</span>}</div>;}
+function TrustBadge({s,vTx,compact}){return<div style={{display:'flex',alignItems:'center',gap:'5px',flexWrap:'wrap'}}><Stars r={s.r}/><span style={{fontSize:'12px',fontWeight:'700'}}>{s.r.toFixed(1)}</span>{!compact&&<span style={{fontSize:'11px',color:'var(--t3)'}}>({s.n})</span>}</div>;}
 function CondBadge({cond}){const st=COND_C[cond]||{bg:'rgba(255,255,255,0.06)',c:'rgba(255,255,255,0.5)',b:'rgba(255,255,255,0.1)'};return<span style={{fontSize:'10px',fontWeight:'700',padding:'3px 9px',borderRadius:'99px',background:st.bg,color:st.c,border:`1px solid ${st.b}`}}>{cond}</span>;}
 function FInput({label,textarea,rows,...r}){const fo={borderColor:'rgba(255,0,144,0.45)',boxShadow:'0 0 0 3px rgba(255,0,144,0.07)'},bl={borderColor:'var(--bd)',boxShadow:'none'};const bs={width:'100%',padding:'11px 13px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'10px',fontSize:'14px',color:'var(--t1)',outline:'none',fontFamily:'inherit',transition:'border-color 0.2s',...(r.style||{})};return<div style={{marginBottom:'13px'}}>{label&&<label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'5px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{label}</label>}{textarea?<textarea rows={rows||4}{...r}style={bs}onFocus={e=>Object.assign(e.target.style,fo)}onBlur={e=>Object.assign(e.target.style,bl)}></textarea>:<input {...r}style={bs}onFocus={e=>Object.assign(e.target.style,fo)}onBlur={e=>Object.assign(e.target.style,bl)}/>}</div>;}
 function PinkBtn({children,disabled,onClick,style}){return<button onClick={onClick}disabled={!!disabled}style={{padding:'12px 0',background:disabled?'var(--s3)':'var(--pink)',border:'none',borderRadius:'12px',fontSize:'14px',fontWeight:'700',color:disabled?'var(--t3)':'#fff',cursor:disabled?'not-allowed':'pointer',boxShadow:!disabled?'0 0 18px rgba(255,0,144,0.25)':'none',transition:'all 0.2s',width:'100%',...style}}>{children}</button>;}
@@ -231,7 +230,7 @@ function SafetyModal({item,tx,onClose}){
 function MerchCard({item,tx,onContact,onView,onViewSeller}){
   const[hov,setHov]=useState(false);
   return(
-    <div className="mc"onMouseEnter={()=>setHov(true)}onMouseLeave={()=>setHov(false)}style={{background:'var(--s1)',borderRadius:'16px',overflow:'hidden',border:`1px solid ${hov?'rgba(255,0,144,0.28)':'var(--bd)'}`,boxShadow:hov?'0 0 0 1px rgba(255,0,144,0.12),0 16px 40px rgba(0,0,0,0.5)':'0 2px 12px rgba(0,0,0,0.3)',transform:hov?'translateY(-5px)':'translateY(0)',transition:'all 0.22s'}}>
+    <div className="mc"onMouseEnter={()=>setHov(true)}onMouseLeave={()=>setHov(false)}style={{background:'var(--s1)',borderRadius:'16px',overflow:'hidden',border:`1px solid ${hov?'rgba(255,0,144,0.28)':'var(--bd)'}`,boxShadow:hov?'0 0 0 1px rgba(255,0,144,0.12),0 16px 40px rgba(0,0,0,0.5)':'0 2px 12px rgba(0,0,0,0.3)',transform:hov?'translateY(-5px)':'translateY(0)',transition:'all 0.22s',position:'relative',zIndex:hov?10:1}}>
       <div onClick={()=>onView(item)}style={{height:`${item.h}px`,background:`linear-gradient(135deg,${item.g[0]},${item.g[1]})`,position:'relative',overflow:'hidden',cursor:'pointer'}}>
         <div style={{position:'absolute',inset:0,background:'repeating-linear-gradient(45deg,rgba(255,255,255,0) 0,rgba(255,255,255,0) 10px,rgba(255,255,255,0.02) 10px,rgba(255,255,255,0.02) 12px)',pointerEvents:'none'}}></div>
         <div style={{position:'absolute',top:'10px',left:'10px',background:'rgba(0,0,0,0.45)',backdropFilter:'blur(8px)',color:'rgba(255,255,255,0.9)',fontSize:'10px',fontWeight:'700',padding:'4px 10px',borderRadius:'99px'}}>{item.type}</div>
@@ -606,7 +605,7 @@ function PostPage({lang}){
 /* ── Header ──────────────────────────────────────────────────────────────── */
 function AppHeader({page,setPage,lang,setLang}){
   const tx=R[lang];
-  const NAV=[{k:'home',l:tx.homeNav},{k:'post',l:tx.postNav},{k:'profile',l:tx.profileNav},{k:'auth',l:tx.loginNav}];
+  const NAV=[{k:'home',l:tx.homeNav},{k:'post',l:tx.postNav},{k:'auth',l:tx.loginNav}];
   return(
     <header style={{background:'rgba(8,8,8,0.94)',backdropFilter:'blur(20px)',borderBottom:'1px solid var(--bd)',position:'sticky',top:0,zIndex:100}}>
       <div style={{maxWidth:'1440px',margin:'0 auto',padding:'0 24px',display:'flex',alignItems:'center',height:'56px',gap:'12px'}}>
