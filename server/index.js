@@ -19,12 +19,14 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 // ── Security Middleware ──
 app.use(helmet({
-  contentSecurityPolicy: IS_PRODUCTION ? undefined : false, // disable CSP in dev to allow Vite HMR
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: false,
 }));
 
 // CORS: restrict in production
+const corsOriginsRaw = (process.env.CORS_ORIGINS || '').trim();
 const allowedOrigins = IS_PRODUCTION
-  ? (process.env.CORS_ORIGINS || 'https://yourdomain.com').split(',').map(s => s.trim())
+  ? (corsOriginsRaw === '*' || !corsOriginsRaw) ? '*' : corsOriginsRaw.split(',').map(s => s.trim())
   : true;
 app.use(cors({ origin: allowedOrigins }));
 
