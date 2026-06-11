@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect, Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import R from './i18n';
@@ -6,14 +6,31 @@ import { AuthProvider, useAuth } from './utils/AuthContext';
 import { api } from './utils/api';
 import { validate, required, isPrice } from './utils/validate';
 import AppHeader from './components/Header';
-import HomePage from './components/HomePage';
-import ItemPage from './components/ItemPage';
-import SellerPage from './components/SellerPage';
-import ProfilePage from './components/ProfilePage';
-import AuthPage from './components/AuthPage';
-import PostPage from './components/PostPage';
-import ArchivePage from './components/ArchivePage';
 import Footer from './components/Footer';
+
+// Lazy-loaded page components — only loaded when navigated to
+const HomePage = lazy(() => import('./components/HomePage'));
+const ItemPage = lazy(() => import('./components/ItemPage'));
+const SellerPage = lazy(() => import('./components/SellerPage'));
+const ProfilePage = lazy(() => import('./components/ProfilePage'));
+const AuthPage = lazy(() => import('./components/AuthPage'));
+const PostPage = lazy(() => import('./components/PostPage'));
+const ArchivePage = lazy(() => import('./components/ArchivePage'));
+
+// Shared loading skeleton for lazy pages
+const PageLoader = () => (
+  <div style={{
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    height: '60vh', color: 'var(--t3)', fontSize: 14, flexDirection: 'column', gap: 12,
+  }}>
+    <div style={{
+      width: 32, height: 32, border: '3px solid rgba(255,255,255,0.06)',
+      borderTopColor: 'var(--pink)', borderRadius: '50%',
+      animation: 'spin 0.7s linear infinite',
+    }} />
+    Loading...
+  </div>
+);
 
 /* ── Price Edit Modal ── */
 function PriceEditModal({ item, tx, onClose, onSaved }) {
@@ -313,6 +330,7 @@ function App() {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
       <AppHeader page={page} setPage={nav} lang={lang} setLang={setLang} tx={tx} search={search} onSearch={setSearch} />
       <div style={{ flex: 1, overflowY: 'auto' }}>
+        <Suspense fallback={<PageLoader />}>
         {page === 'home'    && <HomePage    lang={lang} tx={tx} onView={openItem} onViewSeller={openSeller} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} search={search} onSearch={setSearch} onPost={() => nav('post')} favIds={favIds} onToggleFav={toggleFav} categories={categories} ips={ips} tagDefs={tagDefs} />}
         {page === 'item'    && selItem      && <ItemPage    item={selItem} tx={tx} onBack={goBack} onViewSeller={openSeller} onView={openItem} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} favIds={favIds} onToggleFav={toggleFav} ips={ips} categories={categories} tagDefs={tagDefs} lang={lang} />}
         {page === 'seller'  && selSeller    && <SellerPage  seller={selSeller} tx={tx} onBack={goBack} onView={openItem} />}
@@ -320,6 +338,7 @@ function App() {
         {page === 'profile' && <ProfilePage lang={lang} tx={tx} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onView={openItem} onGoHome={() => replacePage('home')} />}
         {page === 'archive' && <ArchivePage tx={tx} onView={openItem} />}
         {page === 'auth'    && <AuthPage    lang={lang} tx={tx} setPage={nav} />}
+        </Suspense>
       </div>
       {/* Footer — fixed position, show/hide on scroll */}
       <Footer tx={tx} />
