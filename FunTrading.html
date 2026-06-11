@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FunTrading</title>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <script type="text/babel" src="tweaks-panel.jsx"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+    :root{--bg:#0a0a0a;--s1:#111;--s2:#1a1a1a;--s3:#222;--bd:rgba(255,255,255,0.07);--bd2:rgba(255,255,255,0.13);--pink:#FF0090;--t1:#f2f2f2;--t2:#888;--t3:rgba(255,255,255,0.35);}
+    body{font-family:'Noto Sans TC','Inter',sans-serif;background:var(--bg);color:var(--t1);min-height:100vh;-webkit-font-smoothing:antialiased;}
+    .masonry{column-count:4;column-gap:16px;}@media(max-width:1280px){.masonry{column-count:3;}}@media(max-width:900px){.masonry{column-count:2;}}@media(max-width:560px){.masonry{column-count:1;}}
+    .mc{break-inside:avoid;-webkit-column-break-inside:avoid;margin-bottom:16px;}
+    @keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes scaleIn{from{opacity:0;transform:scale(0.93) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
+    ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:4px}
+    .nobar::-webkit-scrollbar{display:none}input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}textarea{resize:vertical}
+  </style>
+</head>
+<body><div id="root"></div>
+<script type="text/babel">
+const{useState,useRef}=React;
+
+/* ── i18n ────────────────────────────────────────────────────────────────── */
+const R={
+  vi:{label:'VI',homeNav:'Duyệt',postNav:'Đăng bán',profileNav:'Cá nhân',loginNav:'Đăng nhập',
+    search:'Tìm series, nhân vật, loại hàng...',back:'← Quay lại',editProfile:'Chỉnh sửa hồ sơ',saveChanges:'Lưu thay đổi',
+    myListings:'Bài đăng của tôi',listingsTab:'Sản phẩm',reviewsTab:'Đánh giá',viewSeller:'Xem người bán',
+    similarItems:'Sản phẩm tương tự',noReviews:'Chưa có đánh giá',memberSince:'Thành viên từ',
+    login:'Đăng nhập',register:'Đăng ký',email:'Email',username:'Tên hiển thị',password:'Mật khẩu',confirmPwd:'Xác nhận mật khẩu',region:'Khu vực',
+    rememberMe:'Ghi nhớ tôi',forgotPwd:'Quên mật khẩu?',loginBtn:'Đăng nhập',registerBtn:'Tạo tài khoản',
+    noAccount:'Chưa có tài khoản?',alreadyHave:'Đã có tài khoản?',
+    agreeTerms:'Tôi đồng ý với Điều khoản & Chính sách bảo mật.',
+    regions:['Đài Loan','Việt Nam','Hồng Kông','Khác'],
+    heroTag:'Hàng Fandom · Sàn Thông Tin Trao Đổi',
+    heroFeatures:[['🃏','Đăng & tìm kiếm hàng fandom'],['⭐','Hệ thống điểm tín nhiệm'],['🔒','Quy trình an toàn ngoài nền tảng']],
+    avatarHint:'Nhấn để thay ảnh',displayName:'Tên hiển thị',bio:'Giới thiệu',bioPh:'Giới thiệu bản thân với người mua...',
+    contactTitle:'Kênh liên hệ',contactHint:'Thêm ít nhất một kênh để người mua liên lạc',
+    fbPh:'https://fb.me/yourpage',linePh:'@your_line_id',igPh:'@your_ig',tgPh:'@your_tg',zaloL:'Zalo',zaloPh:'@your_zalo',socialLogin:'Hoặc đăng nhập với',
+    postTitle:'Đăng bán hàng fandom',steps:['Tải ảnh','Danh mục','Chi tiết','Giá bán','Xác nhận'],
+    categories:['Huy hiệu','Standee','Mô hình','Thú bông','Sách nghệ thuật','Chương trình','Văn phòng phẩm','Thẻ bài','Bộ giới hạn','Khác'],
+    seriesL:'Bộ truyện',charL:'Nhân vật',titleL:'Tiêu đề',descL:'Mô tả',
+    seriesPh:'Vd: Kimetsu no Yaiba, Genshin...',charPh:'Nhân vật (tùy chọn)',titlePh:'Tiêu đề (bắt buộc)',descPh:'Tình trạng, phụ kiện, nguồn gốc...',
+    tagL:'Thẻ',tagPh:'Nhập thẻ và nhấn Enter',condL:'Tình trạng',conds:['Mới (còn seal)','Mới','Như mới (9/10)','Tốt','Đã dùng (7/10)'],
+    priceL:'Giá bán',pricePh:'Nhập số tiền',curr:['NT$','VND','USD'],shipL:'Giao hàng',ship:['Gặp trực tiếp','Bưu điện','Cả hai'],qtyL:'Số lượng',
+    next:'Tiếp theo',back2:'Quay lại',previewT:'Xem trước',previewN:'⚠ Nền tảng chỉ trao đổi thông tin — không có giao dịch trong nền tảng.',
+    submitBtn:'Đăng bán',submitOk:'Đăng thành công ✦',submitSub:'Sản phẩm đã được đăng! Người mua sẽ liên hệ qua kênh đã đăng ký.',
+    viewPost:'Xem bài đăng',postAgain:'Đăng tiếp',
+    uploadEmpty:'Nhấn hoặc kéo ảnh vào đây',uploadHint:'JPG / PNG, tối đa 6 ảnh',coverL:'Ảnh bìa',imgCount:n=>`${n} / 6 ảnh`,
+    tips:['Chụp mặt trước, mặt sau và chi tiết','Ánh sáng tốt — tránh bóng tối','Chụp thật nếu có khuyết điểm'],
+    contact:'Liên hệ người bán',cancel:'Hủy',confirmed:'✓ Đã ghi nhận, đóng',notYet:'Vui lòng tích để xác nhận',
+    modalTitle:'Cảnh Báo Giao Dịch',verified:'Xác minh',modalSub:'Nền tảng không bảo đảm giao dịch. Đọc kỹ trước khi liên hệ.',
+    disclaimer:'TUYÊN BỐ NỀN TẢNG',
+    agree:'Tôi đã đọc và hiểu đầy đủ tất cả cảnh báo. Giao dịch ngoài nền tảng do tôi tự nguyện, mọi rủi ro do tôi chịu.',
+    confirm:'Xác nhận, Hiện thông tin liên hệ →',empty:'Không có sản phẩm trong danh mục này',
+    count:n=>`${n} sản phẩm`,sorts:['Mới nhất','Giá thấp→cao','Giá cao→thấp','Đánh giá cao'],
+    filters:['Thẻ bài','Tất cả','Huy hiệu','Standee','Mô hình','Sách nghệ thuật','Văn phòng phẩm','Giới hạn'],
+    risks:[{i:'🚫',t:'Nền tảng không cung cấp bảo đảm giao dịch hoặc tài chính',lv:'hi'},{i:'💸',t:'Không trả toàn bộ trước khi nhận hàng; nên gặp trực tiếp hoặc trả từng phần',lv:'hi'},{i:'🔍',t:'Xác minh danh tính người bán và kiểm tra lịch sử đánh giá',lv:'md'},{i:'📸',t:'Yêu cầu ảnh thực tế để xác nhận tình trạng hàng',lv:'md'},{i:'⚖️',t:'Nếu xảy ra tranh chấp, nền tảng không chịu trách nhiệm pháp lý',lv:'lo'}],
+  },
+  zh:{label:'繁中',homeNav:'瀏覽',postNav:'刊登商品',profileNav:'個人中心',loginNav:'登入',
+    search:'搜尋作品、角色、周邊類型...',back:'← 返回',editProfile:'編輯資料',saveChanges:'儲存變更',
+    myListings:'我的商品',listingsTab:'商品',reviewsTab:'評價',viewSeller:'查看賣家',
+    similarItems:'相似商品',noReviews:'尚無評價',memberSince:'加入於',
+    login:'登入',register:'註冊',email:'電子郵件',username:'暱稱',password:'密碼',confirmPwd:'確認密碼',region:'地區',
+    rememberMe:'記住我',forgotPwd:'忘記密碼？',loginBtn:'登入帳號',registerBtn:'建立帳號',
+    noAccount:'還沒有帳號？',alreadyHave:'已有帳號？',
+    agreeTerms:'我同意使用條款與隱私政策，並了解本平台不涉及任何資金交易保障。',
+    regions:['台灣','越南','香港','其他'],heroTag:'粉絲周邊 · 資訊交流平台',
+    heroFeatures:[['🃏','收藏 / 出售周邊資訊登記'],['⭐','賣家信用評分系統'],['🔒','站外交易安全提示機制']],
+    avatarHint:'點擊更換大頭貼',displayName:'暱稱',bio:'自我介紹',bioPh:'介紹自己，讓買家更了解您...',
+    contactTitle:'聯絡方式',contactHint:'至少填寫一種，買家才能聯絡您',
+    fbPh:'https://fb.me/yourpage',linePh:'@your_line_id',igPh:'@your_ig',tgPh:'@your_tg',zaloL:'Zalo',zaloPh:'@your_zalo',socialLogin:'或使用以下方式登入',
+    postTitle:'刊登周邊商品',steps:['上傳圖片','選擇分類','商品詳情','定價設定','確認刊登'],
+    categories:['吧唧','立牌','公仔','玩偶','畫集','場刊','文具','卡牌','限量套組','其他'],
+    seriesL:'作品系列',charL:'角色名稱',titleL:'商品標題',descL:'商品描述',
+    seriesPh:'鬼滅之刃、原神...',charPh:'角色名稱（選填）',titlePh:'商品標題（必填）',descPh:'品相、附件、購入來源...',
+    tagL:'標籤',tagPh:'輸入標籤後按 Enter',condL:'品相',conds:['全新未拆','全新','9成新','良品','7成新'],
+    priceL:'售價',pricePh:'輸入金額',curr:['NT$','VND','USD'],shipL:'交貨方式',ship:['面交','郵寄','皆可'],qtyL:'數量',
+    next:'下一步',back2:'上一步',previewT:'刊登預覽',previewN:'⚠ 本平台僅為資訊交流，不涉及站內資金交易。',
+    submitBtn:'確認刊登',submitOk:'刊登成功 ✦',submitSub:'您的商品已發布！買家將透過您設定的聯絡方式與您洽談。',
+    viewPost:'查看商品',postAgain:'繼續刊登',
+    uploadEmpty:'點擊或拖曳圖片至此處',uploadHint:'支援 JPG / PNG，最多 6 張',coverL:'封面',imgCount:n=>`${n} / 6 張`,
+    tips:['建議拍攝正面、背面及細節特寫','光線充足，避免陰影或模糊','如有瑕疵，請如實拍攝'],
+    contact:'聯絡賣家',cancel:'取消',confirmed:'✓ 已記錄，關閉視窗',notYet:'請先勾選確認',
+    modalTitle:'交易安全提示',verified:'認證',modalSub:'本平台不提供交易擔保，請仔細閱讀後再進行站外聯繫',
+    disclaimer:'平台聲明事項',
+    agree:'我已閱讀並完全理解上述所有風險提示。本次站外交易由本人自願發起，一切交易風險及後果由本人自行承擔，與 FunTrading 無關。',
+    confirm:'確認，顯示聯絡方式 →',empty:'此分類目前沒有商品',
+    count:n=>`共 ${n} 件商品`,sorts:['最新刊登','價格低→高','價格高→低','信用最高'],
+    filters:['卡牌','全部','吧唧','立牌','公仔·玩偶','畫集·場刊','文具雜貨','限量商品'],
+    risks:[{i:'🚫',t:'本平台不提供任何形式的交易保障或資金擔保',lv:'hi'},{i:'💸',t:'請勿在未驗貨前支付全款，強烈建議面交或分批付款',lv:'hi'},{i:'🔍',t:'務必核實賣家社群帳號真實性，比對歷史交易評價',lv:'md'},{i:'📸',t:'要求賣家提供清晰實物照片，確認品相與描述相符',lv:'md'},{i:'⚖️',t:'如發生任何糾紛或詐騙，本平台不承擔任何法律責任',lv:'lo'}],
+  },
+  en:{label:'EN',homeNav:'Browse',postNav:'List Item',profileNav:'Profile',loginNav:'Login',
+    search:'Search series, characters, merch...',back:'← Back',editProfile:'Edit Profile',saveChanges:'Save Changes',
+    myListings:'My Listings',listingsTab:'Listings',reviewsTab:'Reviews',viewSeller:'View Seller',
+    similarItems:'Similar Items',noReviews:'No reviews yet',memberSince:'Member since',
+    login:'Login',register:'Register',email:'Email',username:'Username',password:'Password',confirmPwd:'Confirm Password',region:'Region',
+    rememberMe:'Remember me',forgotPwd:'Forgot password?',loginBtn:'Sign In',registerBtn:'Create Account',
+    noAccount:"Don't have an account?",alreadyHave:'Already have an account?',
+    agreeTerms:'I agree to the Terms of Use and Privacy Policy.',
+    regions:['Taiwan','Vietnam','Hong Kong','Other'],heroTag:'Fandom Merch · Info Exchange Platform',
+    heroFeatures:[['🃏','List & browse fandom merch'],['⭐','Seller trust score system'],['🔒','Safety-first off-platform flow']],
+    avatarHint:'Click to change avatar',displayName:'Display Name',bio:'Bio',bioPh:'Introduce yourself to buyers...',
+    contactTitle:'Contact Channels',contactHint:'Add at least one so buyers can reach you',
+    fbPh:'https://fb.me/yourpage',linePh:'@your_line_id',igPh:'@your_ig',tgPh:'@your_tg',zaloL:'Zalo',zaloPh:'@your_zalo',socialLogin:'Or continue with',
+    postTitle:'List a Merch Item',steps:['Upload','Category','Details','Pricing','Confirm'],
+    categories:['Pins','Standees','Figures','Plushies','Artbooks','Programs','Stationery','Cards','Limited Sets','Other'],
+    seriesL:'Series',charL:'Character',titleL:'Title',descL:'Description',
+    seriesPh:'e.g. Demon Slayer, Genshin...',charPh:'Character (optional)',titlePh:'Item title (required)',descPh:'Condition, accessories, source...',
+    tagL:'Tags',tagPh:'Type a tag and press Enter',condL:'Condition',conds:['Brand New (sealed)','Brand New','Like New (9/10)','Good','Used (7/10)'],
+    priceL:'Price',pricePh:'Enter amount',curr:['NT$','VND','USD'],shipL:'Delivery',ship:['Local Meetup','Postal','Both'],qtyL:'Qty',
+    next:'Next',back2:'Back',previewT:'Preview',previewN:'⚠ Info exchange only — no in-platform payments.',
+    submitBtn:'Publish Listing',submitOk:'Listed Successfully ✦',submitSub:'Your item is live. Buyers will contact you via your registered channels.',
+    viewPost:'View Listing',postAgain:'List Another',
+    uploadEmpty:'Click or drag images here',uploadHint:'JPG / PNG, up to 6 images',coverL:'Cover',imgCount:n=>`${n} / 6`,
+    tips:['Shoot front, back and close-up details','Good lighting — avoid shadows or blur','Show defects honestly'],
+    contact:'Contact Seller',cancel:'Cancel',confirmed:'✓ Noted, Close',notYet:'Check to confirm',
+    modalTitle:'Safety Notice',verified:'Verified',modalSub:'No guarantees — read carefully before off-platform contact.',
+    disclaimer:'PLATFORM DISCLAIMER',
+    agree:'I have fully read and understood all risk notices. This off-platform transaction is my voluntary action; all risks are borne solely by me.',
+    confirm:'Confirm, Show Contact Info →',empty:'No items in this category',
+    count:n=>`${n} items`,sorts:['Newest','Price Low→High','Price High→Low','Top Rated'],
+    filters:['Cards','All','Pins','Standees','Figures','Artbooks','Stationery','Limited'],
+    risks:[{i:'🚫',t:'No transaction guarantee or financial protection',lv:'hi'},{i:'💸',t:'Never pay in full before receiving; meet in person or pay in installments',lv:'hi'},{i:'🔍',t:"Verify the seller's identity and check review history",lv:'md'},{i:'📸',t:'Request clear photos to confirm item matches listing',lv:'md'},{i:'⚖️',t:'In the event of dispute or fraud, platform bears no legal liability',lv:'lo'}],
+  },
+};
+
+/* ── Mock Data ───────────────────────────────────────────────────────────── */
+const S={
+  sakura:{name:'SakuraGoods',i:'SG',c:'#e056a0',r:4.9,n:203,v:true,fb:'fb.me/SakuraGoods',line:'@sakura_merch',since:'2024-03'},
+  otaku: {name:'OtakuCircle',i:'OC',c:'#8b5cf6',r:4.7,n:89, v:true,fb:'fb.me/OtakuCircle88',line:'@otaku_circle',since:'2024-07'},
+  haru:  {name:'HaruMerch',  i:'HM',c:'#10b981',r:5.0,n:317,v:true,fb:'fb.me/HaruMerch',line:'@haru_merch',since:'2023-11'},
+  vtuber:{name:'VTuberShop', i:'VS',c:'#f59e0b',r:4.8,n:156,v:true,fb:'fb.me/VTuberShopTW',line:'@vtuber_shop',since:'2024-01'},
+  genshin:{name:'GenshinStore',i:'GS',c:'#3b82f6',r:4.5,n:45,v:false,fb:'fb.me/GenshinStore',line:null,since:'2025-02'},
+  anime: {name:'AnimeFair',  i:'AF',c:'#06b6d4',r:4.6,n:72, v:true,fb:'fb.me/AnimeFairTW',line:'@anime_fair',since:'2024-06'},
+  moe:   {name:'MoeGoods',   i:'MG',c:'#a78bfa',r:4.4,n:38, v:false,fb:'fb.me/MoeGoods2024',line:'@moe_goods',since:'2025-04'},
+  gk:    {name:'GKBunker',   i:'GK',c:'#ec4899',r:4.7,n:94, v:true,fb:'fb.me/GKBunker',line:'@gk_bunker',since:'2024-02'},
+  card:  {name:'CardHunter', i:'CH',c:'#f59e0b',r:4.9,n:441,v:true,fb:'fb.me/CardHunterTW',line:'@card_hunter',since:'2023-08'},
+  ygo:   {name:'YGOStation', i:'YS',c:'#7c3aed',r:4.8,n:289,v:true,fb:'fb.me/YGOStationTW',line:'@ygo_station',since:'2023-12'},
+};
+const DATA=[
+  {id:1, title:'五条悟 亞克力立牌 豪華版',      series:'咒術廻戰',   type:'立牌',price:'NT$380', h:210,g:['#4c1d95','#7c3aed'],tags:['#咒術廻戰','#五条悟'],cond:'全新未拆',desc:'日版官方正品，購入後放置展示未使用，包裝完整無缺，附原廠收納袋。',s:S.sakura},
+  {id:2, title:'炭治郎 × 禰豆子 吧唧套組 × 3', series:'鬼滅之刃',  type:'吧唧',price:'NT$250', h:265,g:['#991b1b','#ef4444'],tags:['#鬼滅之刃','#炭治郎'],cond:'9成新',desc:'三枚一套，品相良好，無明顯刮傷，背面鬆緊夾具正常，附個別收納袋。',s:S.otaku},
+  {id:3, title:'原神 胡桃 生日限定 小卡套組',   series:'原神',      type:'小卡',price:'NT$150', h:190,g:['#065f46','#059669'],tags:['#原神','#胡桃','#限定'],cond:'全新',desc:'官方生日限定周邊，全新未開封，附原廠信封袋。限量商品，正版認證。',s:S.genshin},
+  {id:4, title:'進擊の巨人 最終季 精裝畫集',    series:'進擊的巨人',type:'畫集',price:'NT$680', h:280,g:['#164e63','#0284c7'],tags:['#進擊的巨人','#畫集'],cond:'全新未拆',desc:'日版精裝版本，封膜完整未拆，內含作者親筆插圖，限量5000本。',s:S.haru},
+  {id:5, title:'Hololive 可莉 官方周邊套組',    series:'Hololive',  type:'周邊',price:'NT$1,200',h:225,g:['#7f1d1d','#dc2626'],tags:['#Hololive','#可莉'],cond:'全新',desc:'官方直銷周邊套組，含壓克力立牌、徽章、貼紙×3，原廠盒裝未拆封。',s:S.vtuber},
+  {id:6, title:'藍色監獄 潔世一 場刊 親簽版',   series:'藍色監獄',  type:'場刊',price:'NT$450', h:295,g:['#1e1b4b','#4338ca'],tags:['#藍色監獄','#簽名'],cond:'良品',desc:'2024年台北場刊，附潔世一角色聲優現場親筆簽名，品相良好無折痕。',s:S.anime},
+  {id:7, title:'SPY×FAMILY 阿尼亞 Q版 玩偶',   series:'SPY×FAMILY',type:'玩偶',price:'NT$520', h:220,g:['#701a75','#a21caf'],tags:['#SPY×FAMILY','#阿尼亞'],cond:'全新',desc:'正版授權Q版玩偶，高約20cm，材質柔軟，全新未拆標，含原廠包裝盒。',s:S.moe},
+  {id:8, title:'鏈鋸人 波奇塔 限量搪膠公仔',   series:'鏈鋸人',    type:'公仔',price:'NT$890', h:260,g:['#78350f','#d97706'],tags:['#鏈鋸人','#限量'],cond:'全新未開封',desc:'Wonder Festival 限定搪膠，全球限量500只，原廠封膜完整，附限量編號卡。',s:S.sakura},
+  {id:9, title:'我的英雄學院 吧唧盲盒全明星', series:'我的英雄學院',type:'吧唧',price:'NT$200',h:200,g:['#0c4a6e','#0369a1'],tags:['#我的英雄學院','#盲盒'],cond:'全新',desc:'全明星系列盲盒未拆，共12款，隨機發貨，購買前請確認接受隨機款式。',s:S.moe},
+  {id:10,title:'JOJO 承太郎 × DIO 雙面扇子',  series:'JOJO奇妙冒險',type:'文具',price:'NT$320',h:245,g:['#312e81','#6d28d9'],tags:['#JOJO','#限定'],cond:'7成新',desc:'2023年活動限定雙面印刷扇子，正面承太郎、背面DIO，使用痕跡輕微。',s:S.haru},
+  {id:11,title:'少女前線 M4A1 官方大抱枕',     series:'少女前線',  type:'公仔',price:'NT$760', h:235,g:['#831843','#be185d'],tags:['#少女前線','#官方'],cond:'全新',desc:'官方授權60×40cm大抱枕，雙面印刷，全新未使用，附原廠包裝袋。',s:S.gk},
+  {id:12,title:'青之驅魔師 奧村燐 典藏閃卡',  series:'青之驅魔師',type:'閃卡',price:'NT$180', h:230,g:['#064e3b','#047857'],tags:['#青之驅魔師','#閃卡'],cond:'9成新',desc:'典藏系列閃卡，表面全息效果，品相良好，無刮傷，附硬卡套保護。',s:S.otaku},
+  {id:13,title:'遊戲王 青眼白龍 1st Ed PSA10',series:'遊戲王',    type:'卡牌',price:'NT$12,800',h:255,g:['#1e1a4e','#3730a3'],tags:['#遊戲王','#PSA10','#限量'],cond:'PSA 10',desc:'PSA鑑定10分滿分，附原廠PSA評級框，1st Edition印刷，收藏級佳品。',s:S.ygo},
+  {id:14,title:'寶可夢 噴火龍 Base Set Holo',  series:'寶可夢 TCG',type:'卡牌',price:'NT$5,500',h:240,g:['#7c1d1d','#b91c1c'],tags:['#寶可夢','#噴火龍','#Holo'],cond:'PSA 9',desc:'Base Set 初版Holo閃卡，PSA9級，附評級框，卡面光澤完整，角落輕微磨損。',s:S.card},
+  {id:15,title:'MTG Black Lotus 復刻 Foil 版', series:'Magic: TG', type:'卡牌',price:'NT$3,200',h:215,g:['#1a0a2e','#5b21b6'],tags:['#MTG','#Foil','#限量'],cond:'9成新',desc:'官方復刻Foil版，非原版Alpha，全息箔面完整，含原廠頂載保護袋。',s:S.anime},
+  {id:16,title:'Cardfight!! Vanguard SP 亞力士',series:'Vanguard', type:'卡牌',price:'NT$880', h:270,g:['#1c3a6e','#1e40af'],tags:['#Vanguard','#SP'],cond:'全新',desc:'日版SP稀有卡，全新未入套，附原廠硬套保護，表面無任何刮傷。',s:S.card},
+];
+const REVIEWS=[
+  {sel:'haru',user:'Sakura_Fan',i:'SF',r:5,t:'交易超順利，東西包裝非常好，完全符合描述，強烈推薦！',d:'2026-05-15'},
+  {sel:'haru',user:'OtakuKing88',i:'OK',r:5,t:'賣家很有耐心，回覆迅速，物品與照片一致，下次還會來。',d:'2026-04-28'},
+  {sel:'haru',user:'MikaZuki',i:'MZ',r:4,t:'商品很不錯，等待時間稍長，但整體體驗滿意。',d:'2026-04-10'},
+  {sel:'sakura',user:'AnimeFreak',i:'AF',r:5,t:'包裝完美，商品如新，賣家態度很好，推薦！',d:'2026-05-20'},
+  {sel:'sakura',user:'TabiTabi',i:'TT',r:5,t:'已是第三次跟這個賣家購買，每次都很滿意。',d:'2026-04-15'},
+  {sel:'card',user:'YGO_Master',i:'YM',r:5,t:'卡況比預期好，評級確實，包裝嚴實，非常推薦！',d:'2026-05-18'},
+  {sel:'card',user:'PokeFan99',i:'PF',r:4,t:'商品品相良好，溝通順暢，唯有運費稍高。',d:'2026-05-02'},
+  {sel:'ygo',user:'DuelKing',i:'DK',r:5,t:'收到PSA10，品相完美，賣家包裝用心，大推！',d:'2026-05-25'},
+];
+const COND_C={'全新未拆':{bg:'rgba(5,150,105,0.15)',c:'#34d399',b:'rgba(52,211,153,0.25)'},'全新未開封':{bg:'rgba(5,150,105,0.15)',c:'#34d399',b:'rgba(52,211,153,0.25)'},'全新':{bg:'rgba(16,185,129,0.12)',c:'#6ee7b7',b:'rgba(110,231,183,0.2)'},'9成新':{bg:'rgba(59,130,246,0.12)',c:'#93c5fd',b:'rgba(147,197,253,0.2)'},'良品':{bg:'rgba(234,179,8,0.12)',c:'#fde047',b:'rgba(253,224,71,0.2)'},'7成新':{bg:'rgba(249,115,22,0.12)',c:'#fb923c',b:'rgba(251,146,60,0.2)'},'PSA 10':{bg:'rgba(245,158,11,0.18)',c:'#fbbf24',b:'rgba(251,191,36,0.3)'},'PSA 9':{bg:'rgba(99,102,241,0.15)',c:'#a5b4fc',b:'rgba(165,180,252,0.25)'}};
+const EMAP={'立牌':'🪧','吧唧':'🪙','公仔':'🎎','玩偶':'🧸','畫集':'📖','場刊':'📋','閃卡':'✨','小卡':'🃏','文具':'✏️','周邊':'🎁','卡牌':'🃏'};
+const CAT_G=[['#7f1d1d','#ef4444'],['#4c1d95','#7c3aed'],['#1e3a5f','#1e40af'],['#701a75','#a21caf'],['#164e63','#0284c7'],['#1e1b4b','#4338ca'],['#312e81','#6d28d9'],['#1e1a4e','#3730a3'],['#7f1d1d','#dc2626'],['#1c1c1e','#3a3a3c']];
+const CAT_E=['🪙','🪧','🎎','🧸','📖','📋','✏️','🃏','🎁','📦'];
+const FILTER_FN=[m=>m.type==='卡牌',()=>true,m=>m.type==='吧唧',m=>m.type==='立牌',m=>['公仔','玩偶'].includes(m.type),m=>['畫集','場刊'].includes(m.type),m=>m.type==='文具',m=>m.tags.some(t=>t.includes('限量'))];
+
+/* ── Shared UI ───────────────────────────────────────────────────────────── */
+function Stars({r,sz=12}){return<div style={{display:'flex',gap:'1px'}}>{[1,2,3,4,5].map(i=><svg key={i} width={sz} height={sz} viewBox="0 0 24 24" fill={i<=Math.round(r)?'#fbbf24':'rgba(255,255,255,0.15)'}><path d="M12 2L14.39 8.26L21 9.27L16.5 13.97L17.77 21L12 17.27L6.23 21L7.5 13.97L3 9.27L9.61 8.26Z"/></svg>)}</div>;}
+function TrustBadge({s,vTx,compact}){return<div style={{display:'flex',alignItems:'center',gap:'5px',flexWrap:'wrap'}}><Stars r={s.r}/><span style={{fontSize:'12px',fontWeight:'700'}}>{s.r.toFixed(1)}</span>{!compact&&<span style={{fontSize:'11px',color:'var(--t3)'}}>({s.n})</span>}{s.v&&<span style={{fontSize:'10px',fontWeight:'700',color:'var(--pink)',background:'rgba(255,0,144,0.1)',padding:'2px 7px',borderRadius:'99px',border:'1px solid rgba(255,0,144,0.25)'}}>{vTx}</span>}</div>;}
+function CondBadge({cond}){const st=COND_C[cond]||{bg:'rgba(255,255,255,0.06)',c:'rgba(255,255,255,0.5)',b:'rgba(255,255,255,0.1)'};return<span style={{fontSize:'10px',fontWeight:'700',padding:'3px 9px',borderRadius:'99px',background:st.bg,color:st.c,border:`1px solid ${st.b}`}}>{cond}</span>;}
+function FInput({label,textarea,rows,...r}){const fo={borderColor:'rgba(255,0,144,0.45)',boxShadow:'0 0 0 3px rgba(255,0,144,0.07)'},bl={borderColor:'var(--bd)',boxShadow:'none'};const bs={width:'100%',padding:'11px 13px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'10px',fontSize:'14px',color:'var(--t1)',outline:'none',fontFamily:'inherit',transition:'border-color 0.2s',...(r.style||{})};return<div style={{marginBottom:'13px'}}>{label&&<label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'5px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{label}</label>}{textarea?<textarea rows={rows||4}{...r}style={bs}onFocus={e=>Object.assign(e.target.style,fo)}onBlur={e=>Object.assign(e.target.style,bl)}></textarea>:<input {...r}style={bs}onFocus={e=>Object.assign(e.target.style,fo)}onBlur={e=>Object.assign(e.target.style,bl)}/>}</div>;}
+function PinkBtn({children,disabled,onClick,style}){return<button onClick={onClick}disabled={!!disabled}style={{padding:'12px 0',background:disabled?'var(--s3)':'var(--pink)',border:'none',borderRadius:'12px',fontSize:'14px',fontWeight:'700',color:disabled?'var(--t3)':'#fff',cursor:disabled?'not-allowed':'pointer',boxShadow:!disabled?'0 0 18px rgba(255,0,144,0.25)':'none',transition:'all 0.2s',width:'100%',...style}}>{children}</button>;}
+function GhostBtn({children,onClick,style}){return<button onClick={onClick}style={{padding:'11px 0',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'12px',fontSize:'14px',fontWeight:'600',color:'var(--t2)',cursor:'pointer',width:'100%',...style}}onMouseEnter={e=>e.currentTarget.style.background='var(--s3)'}onMouseLeave={e=>e.currentTarget.style.background='var(--s2)'}>{children}</button>;}
+function StepBar({steps,current}){return<div style={{display:'flex',alignItems:'flex-start',marginBottom:'26px'}}>{steps.map((s,i)=><React.Fragment key={i}><div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:'5px',flex:'0 0 auto',minWidth:'52px'}}><div style={{width:'30px',height:'30px',borderRadius:'50%',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'12px',fontWeight:'700',transition:'all 0.3s',background:i<current?'var(--pink)':i===current?'rgba(255,0,144,0.12)':'var(--s2)',border:`2px solid ${i<=current?'var(--pink)':'var(--bd)'}`,color:i<current?'#fff':i===current?'var(--pink)':'var(--t3)',boxShadow:i===current?'0 0 12px rgba(255,0,144,0.3)':'none'}}>{i<current?'✓':i+1}</div><span style={{fontSize:'10px',fontWeight:i===current?'700':'500',color:i===current?'var(--pink)':'var(--t3)',whiteSpace:'nowrap'}}>{s}</span></div>{i<steps.length-1&&<div style={{flex:1,height:'2px',background:i<current?'var(--pink)':'var(--bd)',marginTop:'14px',transition:'background 0.3s'}}></div>}</React.Fragment>)}</div>;}
+
+/* ── SafetyModal ─────────────────────────────────────────────────────────── */
+function SafetyModal({item,tx,onClose}){
+  const[agreed,setAgreed]=useState(false);
+  const[revealed,setRevealed]=useState(false);
+  const rBg={hi:'rgba(220,38,38,0.08)',md:'rgba(234,179,8,0.06)',lo:'rgba(255,255,255,0.03)'};
+  const rBd={hi:'rgba(220,38,38,0.2)',md:'rgba(234,179,8,0.15)',lo:'rgba(255,255,255,0.07)'};
+  return(
+    <div onClick={e=>{if(e.target===e.currentTarget)onClose();}}style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.72)',backdropFilter:'blur(8px)',zIndex:1000,display:'flex',alignItems:'center',justifyContent:'center',padding:'16px',animation:'fadeIn 0.2s ease'}}>
+      <div style={{background:'#151515',borderRadius:'20px',width:'100%',maxWidth:'460px',maxHeight:'92vh',overflowY:'auto',boxShadow:'0 0 0 1px rgba(255,0,144,0.2),0 40px 80px rgba(0,0,0,0.6)',animation:'scaleIn 0.22s ease'}}>
+        <div style={{background:'linear-gradient(135deg,#7f0000,#ef4444)',padding:'20px 24px',borderRadius:'20px 20px 0 0',display:'flex',alignItems:'center',gap:'13px'}}>
+          <div style={{width:'42px',height:'42px',flexShrink:0,background:'rgba(255,255,255,0.15)',borderRadius:'12px',display:'flex',alignItems:'center',justifyContent:'center'}}><svg width="22"height="22"viewBox="0 0 24 24"fill="none"stroke="#fff"strokeWidth="2.5"strokeLinecap="round"strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12"y1="9"x2="12"y2="13"/><line x1="12"y1="17"x2="12.01"y2="17"/></svg></div>
+          <div><div style={{color:'#fff',fontSize:'16px',fontWeight:'800',marginBottom:'2px'}}>{tx.modalTitle}</div><div style={{color:'rgba(255,255,255,0.7)',fontSize:'12px'}}>{tx.modalSub}</div></div>
+        </div>
+        <div style={{padding:'18px 22px 22px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:'10px',padding:'10px 12px',background:'var(--s2)',borderRadius:'10px',border:'1px solid var(--bd)',marginBottom:'14px'}}>
+            <div style={{width:'36px',height:'36px',borderRadius:'8px',flexShrink:0,background:`linear-gradient(135deg,${item.g[0]},${item.g[1]})`}}></div>
+            <div style={{flex:1,minWidth:0}}><div style={{fontSize:'13px',fontWeight:'700',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{item.title}</div><div style={{fontSize:'12px',color:'var(--t2)',marginTop:'1px'}}>{item.price} · {item.cond}</div></div>
+          </div>
+          <div style={{fontSize:'10px',fontWeight:'800',color:'var(--t3)',letterSpacing:'0.07em',textTransform:'uppercase',marginBottom:'8px'}}>{tx.disclaimer}</div>
+          {tx.risks.map((r,i)=><div key={i}style={{display:'flex',gap:'9px',alignItems:'flex-start',padding:'8px 10px',marginBottom:i<tx.risks.length-1?'5px':0,borderRadius:'9px',background:rBg[r.lv],border:`1px solid ${rBd[r.lv]}`}}><span style={{fontSize:'13px',flexShrink:0}}>{r.i}</span><span style={{fontSize:'12px',color:'rgba(255,255,255,0.65)',lineHeight:1.55}}>{r.t}</span></div>)}
+          <label style={{display:'flex',gap:'10px',alignItems:'flex-start',padding:'12px 14px',borderRadius:'12px',border:`2px solid ${agreed?'var(--pink)':'var(--bd2)'}`,background:agreed?'rgba(255,0,144,0.06)':'var(--s2)',cursor:'pointer',margin:'13px 0',transition:'all 0.2s'}}>
+            <input type="checkbox"checked={agreed}onChange={e=>setAgreed(e.target.checked)}style={{width:'16px',height:'16px',marginTop:'2px',cursor:'pointer',accentColor:'var(--pink)',flexShrink:0}}/>
+            <span style={{fontSize:'12px',color:'rgba(255,255,255,0.65)',lineHeight:1.6}}>{tx.agree}</span>
+          </label>
+          {revealed&&<div style={{padding:'13px 15px',borderRadius:'12px',border:'1px solid rgba(255,0,144,0.3)',background:'rgba(255,0,144,0.06)',marginBottom:'13px',animation:'scaleIn 0.25s ease'}}>
+            <div style={{display:'flex',alignItems:'center',gap:'9px',marginBottom:'11px'}}>
+              <div style={{width:'34px',height:'34px',borderRadius:'50%',background:item.s.c,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'11px',fontWeight:'800'}}>{item.s.i}</div>
+              <div><div style={{fontSize:'13px',fontWeight:'700',marginBottom:'2px'}}>{item.s.name}</div><TrustBadge s={item.s}vTx={tx.verified}compact/></div>
+            </div>
+            <div style={{display:'flex',flexDirection:'column',gap:'6px'}}>
+              {item.s.fb&&<div style={{display:'flex',alignItems:'center',gap:'9px',padding:'8px 11px',background:'var(--s2)',borderRadius:'9px',border:'1px solid var(--bd)'}}><div style={{width:'26px',height:'26px',borderRadius:'6px',background:'#1877f2',display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'900',fontSize:'13px',flexShrink:0}}>f</div><span style={{fontSize:'13px',fontWeight:'700',color:'#60a5fa'}}>{item.s.fb}</span></div>}
+              {item.s.line&&<div style={{display:'flex',alignItems:'center',gap:'9px',padding:'8px 11px',background:'var(--s2)',borderRadius:'9px',border:'1px solid var(--bd)'}}><div style={{width:'26px',height:'26px',borderRadius:'6px',background:'#06c755',display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'900',fontSize:'12px',flexShrink:0}}>L</div><span style={{fontSize:'13px',fontWeight:'700',color:'#4ade80'}}>{item.s.line}</span></div>}
+            </div>
+          </div>}
+          <div style={{display:'flex',gap:'9px'}}>
+            <GhostBtn onClick={onClose}style={{flex:'0 0 70px',padding:'10px 0',fontSize:'13px'}}>{tx.cancel}</GhostBtn>
+            {!revealed?<PinkBtn disabled={!agreed}onClick={()=>{if(agreed)setRevealed(true);}}style={{flex:1,padding:'10px 0',fontSize:'13px'}}>{agreed?tx.confirm:tx.notYet}</PinkBtn>:<button onClick={onClose}style={{flex:1,padding:'10px 0',background:'rgba(255,0,144,0.12)',border:'1px solid rgba(255,0,144,0.35)',borderRadius:'12px',fontSize:'13px',fontWeight:'700',color:'var(--pink)',cursor:'pointer'}}>{tx.confirmed}</button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── MerchCard ───────────────────────────────────────────────────────────── */
+function MerchCard({item,tx,onContact,onView,onViewSeller}){
+  const[hov,setHov]=useState(false);
+  return(
+    <div className="mc"onMouseEnter={()=>setHov(true)}onMouseLeave={()=>setHov(false)}style={{background:'var(--s1)',borderRadius:'16px',overflow:'hidden',border:`1px solid ${hov?'rgba(255,0,144,0.28)':'var(--bd)'}`,boxShadow:hov?'0 0 0 1px rgba(255,0,144,0.12),0 16px 40px rgba(0,0,0,0.5)':'0 2px 12px rgba(0,0,0,0.3)',transform:hov?'translateY(-5px)':'translateY(0)',transition:'all 0.22s'}}>
+      <div onClick={()=>onView(item)}style={{height:`${item.h}px`,background:`linear-gradient(135deg,${item.g[0]},${item.g[1]})`,position:'relative',overflow:'hidden',cursor:'pointer'}}>
+        <div style={{position:'absolute',inset:0,background:'repeating-linear-gradient(45deg,rgba(255,255,255,0) 0,rgba(255,255,255,0) 10px,rgba(255,255,255,0.02) 10px,rgba(255,255,255,0.02) 12px)',pointerEvents:'none'}}></div>
+        <div style={{position:'absolute',top:'10px',left:'10px',background:'rgba(0,0,0,0.45)',backdropFilter:'blur(8px)',color:'rgba(255,255,255,0.9)',fontSize:'10px',fontWeight:'700',padding:'4px 10px',borderRadius:'99px'}}>{item.type}</div>
+        <div style={{position:'absolute',top:'10px',right:'10px'}}><CondBadge cond={item.cond}/></div>
+        <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',fontSize:'52px',opacity:0.18,userSelect:'none'}}>{EMAP[item.type]||'🎁'}</div>
+        {item.type==='卡牌'&&<div style={{position:'absolute',bottom:0,left:0,right:0,height:'2px',background:'linear-gradient(90deg,transparent,var(--pink),transparent)'}}></div>}
+      </div>
+      <div style={{padding:'13px 14px 14px'}}>
+        <div onClick={()=>onView(item)}style={{cursor:'pointer'}}>
+          <div style={{fontSize:'10px',fontWeight:'800',color:'var(--pink)',marginBottom:'3px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{item.series}</div>
+          <div style={{fontSize:'13.5px',fontWeight:'700',lineHeight:1.4,marginBottom:'8px'}}>{item.title}</div>
+          <div style={{display:'flex',flexWrap:'wrap',gap:'3px',marginBottom:'10px'}}>{item.tags.map((t,i)=><span key={i}style={{fontSize:'10.5px',color:'var(--t3)',background:'rgba(255,255,255,0.05)',padding:'2px 6px',borderRadius:'99px',border:'1px solid rgba(255,255,255,0.06)'}}>{t}</span>)}</div>
+        </div>
+        <div style={{height:'1px',background:'rgba(255,255,255,0.05)',marginBottom:'10px'}}></div>
+        <div style={{display:'flex',alignItems:'center',gap:'7px',marginBottom:'11px'}}>
+          <div onClick={()=>onViewSeller(item.s)}style={{width:'26px',height:'26px',borderRadius:'50%',background:item.s.c,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'10px',fontWeight:'800',cursor:'pointer'}}>{item.s.i}</div>
+          <div style={{flex:1,minWidth:0,cursor:'pointer'}}onClick={()=>onViewSeller(item.s)}><div style={{fontSize:'11px',fontWeight:'600',color:'var(--t2)'}}>{item.s.name}</div><TrustBadge s={item.s}vTx={tx.verified}compact/></div>
+          <div style={{fontSize:'16px',fontWeight:'800',flexShrink:0}}>{item.price}</div>
+        </div>
+        <button onClick={()=>onContact(item)}onMouseEnter={e=>{e.currentTarget.style.boxShadow='0 0 20px rgba(255,0,144,0.5)';}}onMouseLeave={e=>{e.currentTarget.style.boxShadow='0 0 10px rgba(255,0,144,0.2)';}}style={{width:'100%',padding:'10px 0',background:'var(--pink)',color:'#fff',border:'none',borderRadius:'11px',fontSize:'13px',fontWeight:'700',cursor:'pointer',boxShadow:'0 0 10px rgba(255,0,144,0.2)',transition:'box-shadow 0.2s'}}>{tx.contact}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ── HOME PAGE ───────────────────────────────────────────────────────────── */
+function HomePage({lang,onView,onViewSeller}){
+  const tx=R[lang];
+  const[fi,setFi]=useState(1);
+  const[modal,setModal]=useState(null);
+  const filtered=DATA.filter(FILTER_FN[fi]);
+  return(
+    <div>
+      <div style={{borderBottom:'1px solid rgba(255,255,255,0.04)'}}>
+        <div className="nobar"style={{maxWidth:'1440px',margin:'0 auto',padding:'8px 24px',display:'flex',gap:'6px',overflowX:'auto'}}>
+          {tx.filters.map((f,i)=><button key={i}onClick={()=>setFi(i)}style={{padding:'6px 15px',background:fi===i?'var(--pink)':'rgba(255,255,255,0.05)',color:fi===i?'#fff':'rgba(255,255,255,0.45)',border:`1px solid ${fi===i?'var(--pink)':'rgba(255,255,255,0.07)'}`,borderRadius:'99px',fontSize:'12.5px',fontWeight:fi===i?'700':'500',cursor:'pointer',whiteSpace:'nowrap',flexShrink:0,transition:'all 0.15s',boxShadow:fi===i?'0 0 12px rgba(255,0,144,0.3)':'none'}}>{f}</button>)}
+        </div>
+      </div>
+      <main style={{maxWidth:'1440px',margin:'0 auto',padding:'20px 24px'}}>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'16px'}}>
+          <div style={{fontSize:'13px',color:'var(--t3)'}}>{tx.count(filtered.length)}{fi>0&&<span style={{color:'var(--pink)',fontWeight:'700'}}> · {tx.filters[fi]}</span>}</div>
+          <select style={{padding:'7px 11px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'10px',fontSize:'13px',color:'var(--t2)',outline:'none',fontFamily:'inherit'}}>{tx.sorts.map((s,i)=><option key={i}>{s}</option>)}</select>
+        </div>
+        {filtered.length===0?<div style={{textAlign:'center',padding:'80px 0',color:'var(--t3)'}}><div style={{fontSize:'36px',marginBottom:'12px'}}>🔍</div><div style={{fontSize:'15px',fontWeight:'600'}}>{tx.empty}</div></div>:<div className="masonry">{filtered.map(m=><MerchCard key={m.id}item={m}tx={tx}onContact={setModal}onView={onView}onViewSeller={onViewSeller}/>)}</div>}
+      </main>
+      {modal&&<SafetyModal item={modal}tx={tx}onClose={()=>setModal(null)}/>}
+    </div>
+  );
+}
+
+/* ── ITEM PAGE ───────────────────────────────────────────────────────────── */
+function ItemPage({item,tx,onBack,onViewSeller,onView}){
+  const[mainImg,setMainImg]=useState(0);
+  const[modal,setModal]=useState(false);
+  const thumbs=[item.g,[item.g[0],'#1e1e1e'],['#1e1e1e',item.g[1]],[item.g[1],item.g[0]],['#0d0d0d',item.g[0]]];
+  const similar=DATA.filter(m=>m.id!==item.id&&(m.series===item.series||m.type===item.type)).slice(0,4);
+  const selKey=Object.keys(S).find(k=>S[k]===item.s);
+  const revs=REVIEWS.filter(r=>r.sel===selKey);
+  const SPECS=[[tx.condL,item.cond],[tx.seriesL||'系列',item.series],['Type',item.type],[tx.shipL||'交貨','面交 / 郵寄'],[tx.qtyL||'數量','1']];
+  return(
+    <div style={{animation:'fadeIn 0.25s ease'}}>
+      {/* Hero banner */}
+      <div style={{height:'320px',background:`linear-gradient(135deg,${item.g[0]},${item.g[1]})`,position:'relative',overflow:'hidden',display:'flex',alignItems:'center',justifyContent:'center'}}>
+        <div style={{position:'absolute',inset:0,background:'repeating-linear-gradient(45deg,rgba(255,255,255,0) 0,rgba(255,255,255,0) 10px,rgba(255,255,255,0.02) 10px,rgba(255,255,255,0.02) 12px)'}}></div>
+        <div style={{fontSize:'100px',opacity:0.15,userSelect:'none'}}>{EMAP[item.type]||'🎁'}</div>
+        <button onClick={onBack}style={{position:'absolute',top:'20px',left:'24px',padding:'8px 14px',background:'rgba(0,0,0,0.5)',backdropFilter:'blur(8px)',border:'1px solid rgba(255,255,255,0.15)',borderRadius:'99px',color:'#fff',fontSize:'13px',fontWeight:'600',cursor:'pointer'}}>{tx.back}</button>
+        <div style={{position:'absolute',top:'20px',right:'24px',display:'flex',gap:'8px'}}>
+          <div style={{padding:'4px 11px',background:'rgba(0,0,0,0.45)',backdropFilter:'blur(8px)',borderRadius:'99px',fontSize:'10px',fontWeight:'700',color:'rgba(255,255,255,0.9)',border:'1px solid rgba(255,255,255,0.15)'}}>{item.type}</div>
+          <CondBadge cond={item.cond}/>
+        </div>
+      </div>
+      {/* Content */}
+      <div style={{maxWidth:'960px',margin:'0 auto',padding:'28px 24px'}}>
+        <div style={{display:'flex',gap:'28px',flexWrap:'wrap',alignItems:'flex-start'}}>
+          {/* Left */}
+          <div style={{flex:'1 1 340px',minWidth:0}}>
+            <div style={{fontSize:'11px',fontWeight:'800',color:'var(--pink)',textTransform:'uppercase',letterSpacing:'0.07em',marginBottom:'6px'}}>{item.series}</div>
+            <h1 style={{fontSize:'24px',fontWeight:'800',lineHeight:1.3,marginBottom:'14px',letterSpacing:'-0.01em'}}>{item.title}</h1>
+            <div style={{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'18px'}}>{item.tags.map((t,i)=><span key={i}style={{fontSize:'12px',color:'var(--pink)',background:'rgba(255,0,144,0.1)',padding:'4px 11px',borderRadius:'99px',border:'1px solid rgba(255,0,144,0.22)'}}>{t}</span>)}</div>
+            <div style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'14px',padding:'16px 18px',marginBottom:'18px'}}>
+              <div style={{fontSize:'11px',fontWeight:'700',color:'var(--t2)',textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:'10px'}}>{tx.descL||'描述'}</div>
+              <div style={{fontSize:'14px',color:'rgba(255,255,255,0.75)',lineHeight:1.8}}>{item.desc||'—'}</div>
+            </div>
+          </div>
+          {/* Right */}
+          <div style={{flex:'0 0 280px',minWidth:'240px'}}>
+            <div style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'16px',padding:'20px',marginBottom:'14px'}}>
+              <div style={{fontSize:'28px',fontWeight:'800',marginBottom:'4px',letterSpacing:'-0.02em'}}>{item.price}</div>
+              <CondBadge cond={item.cond}/>
+              <div style={{height:'1px',background:'var(--bd)',margin:'14px 0'}}></div>
+              <div style={{fontSize:'11px',fontWeight:'700',color:'var(--t2)',textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:'10px'}}>{tx.sellerInfo||'賣家資訊'}</div>
+              <div style={{display:'flex',alignItems:'center',gap:'10px',marginBottom:'12px',cursor:'pointer'}}onClick={()=>onViewSeller(item.s)}>
+                <div style={{width:'40px',height:'40px',borderRadius:'50%',background:item.s.c,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'13px',fontWeight:'800'}}>{item.s.i}</div>
+                <div><div style={{fontSize:'14px',fontWeight:'700',marginBottom:'3px'}}>{item.s.name}</div><TrustBadge s={item.s}vTx={tx.verified}/></div>
+              </div>
+              <PinkBtn onClick={()=>setModal(true)}style={{marginBottom:'8px'}}>{tx.contact}</PinkBtn>
+              <GhostBtn onClick={()=>onViewSeller(item.s)}>{tx.viewSeller}</GhostBtn>
+            </div>
+          </div>
+        </div>
+        {/* Similar items */}
+        {similar.length>0&&<div style={{marginTop:'32px'}}>
+          <div style={{fontSize:'13px',fontWeight:'800',color:'var(--t2)',textTransform:'uppercase',letterSpacing:'0.07em',marginBottom:'16px'}}>{tx.similarItems}</div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'14px'}}>
+            {similar.map(m=><div key={m.id}onClick={()=>onView?onView(m):null}style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'14px',overflow:'hidden',cursor:'pointer',transition:'border-color 0.2s,transform 0.2s'}}onMouseEnter={e=>{e.currentTarget.style.borderColor='rgba(255,0,144,0.25)';e.currentTarget.style.transform='translateY(-3px)';}}onMouseLeave={e=>{e.currentTarget.style.borderColor='var(--bd)';e.currentTarget.style.transform='translateY(0)';}}>
+              <div style={{height:'100px',background:`linear-gradient(135deg,${m.g[0]},${m.g[1]})`,display:'flex',alignItems:'center',justifyContent:'center',fontSize:'32px',opacity:1}}><span style={{opacity:0.25}}>{EMAP[m.type]||'🎁'}</span></div>
+              <div style={{padding:'10px 11px'}}><div style={{fontSize:'11px',fontWeight:'700',color:'var(--t1)',marginBottom:'3px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.title}</div><div style={{fontSize:'13px',fontWeight:'800',color:'var(--pink)'}}>{m.price}</div></div>
+            </div>)}
+          </div>
+        </div>}
+      </div>
+      {modal&&<SafetyModal item={item}tx={tx}onClose={()=>setModal(false)}/>}
+    </div>
+  );
+}
+
+/* ── SELLER PAGE ─────────────────────────────────────────────────────────── */
+function SellerPage({seller,tx,onBack,onView}){
+  const[tab,setTab]=useState('listings');
+  const items=DATA.filter(m=>m.s===seller||m.s.name===seller.name);
+  const revs=REVIEWS.filter(r=>r.sel===Object.keys(S).find(k=>S[k]===seller||S[k].name===seller.name));
+  return(
+    <div style={{animation:'fadeIn 0.25s ease'}}>
+      {/* Hero */}
+      <div style={{background:`linear-gradient(160deg,#0a0a0a,${seller.c}22,#0a0a0a)`,borderBottom:'1px solid var(--bd)',padding:'40px 24px 28px',position:'relative'}}>
+        <button onClick={onBack}style={{position:'absolute',top:'20px',left:'24px',padding:'7px 13px',background:'rgba(255,255,255,0.06)',border:'1px solid var(--bd)',borderRadius:'99px',color:'var(--t2)',fontSize:'13px',fontWeight:'600',cursor:'pointer'}}>{tx.back}</button>
+        <div style={{maxWidth:'860px',margin:'0 auto',display:'flex',alignItems:'center',gap:'20px',flexWrap:'wrap'}}>
+          <div style={{width:'72px',height:'72px',borderRadius:'50%',background:seller.c,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'22px',fontWeight:'900',flexShrink:0,boxShadow:`0 0 24px ${seller.c}55`}}>{seller.i}</div>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{display:'flex',alignItems:'center',gap:'10px',marginBottom:'5px',flexWrap:'wrap'}}>
+              <span style={{fontSize:'22px',fontWeight:'800',letterSpacing:'-0.01em'}}>{seller.name}</span>
+              {seller.v&&<span style={{fontSize:'11px',fontWeight:'700',color:'var(--pink)',background:'rgba(255,0,144,0.1)',padding:'3px 10px',borderRadius:'99px',border:'1px solid rgba(255,0,144,0.25)'}}>{tx.verified}</span>}
+            </div>
+            <TrustBadge s={seller}vTx={tx.verified}/>
+            <div style={{fontSize:'12px',color:'var(--t3)',marginTop:'5px'}}>{tx.memberSince} {seller.since}</div>
+          </div>
+          <div style={{display:'flex',gap:'20px'}}>
+            {[{v:items.length,l:tx.listingsTab},{v:seller.n,l:tx.reviewsTab},{v:seller.r.toFixed(1),l:'⭐'}].map(({v,l})=><div key={l}style={{textAlign:'center'}}><div style={{fontSize:'22px',fontWeight:'800'}}>{v}</div><div style={{fontSize:'11px',color:'var(--t3)',marginTop:'2px'}}>{l}</div></div>)}
+          </div>
+        </div>
+      </div>
+      {/* Tabs */}
+      <div style={{borderBottom:'1px solid var(--bd)'}}>
+        <div style={{maxWidth:'860px',margin:'0 auto',padding:'0 24px',display:'flex',gap:'0'}}>
+          {[[tx.listingsTab,'listings'],[tx.reviewsTab,'reviews']].map(([l,k])=><button key={k}onClick={()=>setTab(k)}style={{padding:'14px 20px',background:'transparent',border:'none',borderBottom:`2px solid ${tab===k?'var(--pink)':'transparent'}`,color:tab===k?'var(--pink)':'var(--t2)',fontSize:'14px',fontWeight:tab===k?'700':'500',cursor:'pointer',marginBottom:'-1px',transition:'all 0.15s'}}>{l}</button>)}
+        </div>
+      </div>
+      {/* Content */}
+      <div style={{maxWidth:'860px',margin:'0 auto',padding:'24px'}}>
+        {tab==='listings'&&(items.length===0?<div style={{textAlign:'center',padding:'60px 0',color:'var(--t3)'}}><div style={{fontSize:'32px',marginBottom:'10px'}}>📦</div><div>{tx.empty}</div></div>:<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))',gap:'14px'}}>
+          {items.map(m=><div key={m.id}onClick={()=>onView(m)}style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'14px',overflow:'hidden',cursor:'pointer',transition:'all 0.2s'}}onMouseEnter={e=>{e.currentTarget.style.borderColor='rgba(255,0,144,0.25)';e.currentTarget.style.transform='translateY(-3px)';}}onMouseLeave={e=>{e.currentTarget.style.borderColor='var(--bd)';e.currentTarget.style.transform='translateY(0)';}}>
+            <div style={{height:'120px',background:`linear-gradient(135deg,${m.g[0]},${m.g[1]})`,display:'flex',alignItems:'center',justifyContent:'center'}}><span style={{fontSize:'38px',opacity:0.2}}>{EMAP[m.type]||'🎁'}</span></div>
+            <div style={{padding:'11px 12px'}}><div style={{fontSize:'11px',fontWeight:'800',color:'var(--pink)',textTransform:'uppercase',letterSpacing:'0.05em',marginBottom:'3px'}}>{m.series}</div><div style={{fontSize:'12.5px',fontWeight:'700',lineHeight:1.35,marginBottom:'6px'}}>{m.title}</div><div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}><CondBadge cond={m.cond}/><span style={{fontSize:'15px',fontWeight:'800'}}>{m.price}</span></div></div>
+          </div>)}
+        </div>)}
+        {tab==='reviews'&&(revs.length===0?<div style={{textAlign:'center',padding:'60px 0',color:'var(--t3)'}}><div style={{fontSize:'32px',marginBottom:'10px'}}>⭐</div><div>{tx.noReviews}</div></div>:<div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
+          {revs.map((rev,i)=><div key={i}style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'14px',padding:'16px 18px'}}>
+            <div style={{display:'flex',alignItems:'center',gap:'10px',marginBottom:'10px'}}>
+              <div style={{width:'34px',height:'34px',borderRadius:'50%',background:`hsl(${rev.user.charCodeAt(0)*7%360},60%,45%)`,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'11px',fontWeight:'800',flexShrink:0}}>{rev.i}</div>
+              <div style={{flex:1}}><div style={{fontSize:'13px',fontWeight:'700'}}>{rev.user}</div><Stars r={rev.r}sz={11}/></div>
+              <div style={{fontSize:'11px',color:'var(--t3)'}}>{rev.d}</div>
+            </div>
+            <div style={{fontSize:'13.5px',color:'rgba(255,255,255,0.7)',lineHeight:1.7}}>{rev.t}</div>
+          </div>)}
+        </div>)}
+      </div>
+    </div>
+  );
+}
+
+/* ── PROFILE PAGE ────────────────────────────────────────────────────────── */
+function ProfilePage({lang}){
+  const tx=R[lang];
+  const[tab,setTab]=useState('info');
+  const[avatar,setAvatar]=useState(null);
+  const[prof,setProf]=useState({name:'HaruMerch',bio:'專注販售高品質二手周邊，每件商品都會仔細確認品相後才上架。'});
+  const[con,setCon]=useState({fb:'fb.me/HaruMerch',line:'@haru_merch',ig:'',tg:''});
+  const fileRef=useRef();
+  const myItems=DATA.filter(m=>m.s===S.haru);
+  const CHS=[{k:'fb',icon:'f',bg:'#1877f2',ph:tx.fbPh},{k:'line',icon:'L',bg:'#06c755',ph:tx.linePh},{k:'ig',icon:'◈',bg:'linear-gradient(45deg,#f09433,#dc2743,#bc1888)',ph:tx.igPh},{k:'tg',icon:'✈',bg:'#229ED9',ph:tx.tgPh}];
+  return(
+    <div style={{maxWidth:'860px',margin:'0 auto',padding:'32px 24px',animation:'fadeIn 0.25s ease'}}>
+      {/* Profile header */}
+      <div style={{display:'flex',alignItems:'center',gap:'18px',marginBottom:'28px',flexWrap:'wrap'}}>
+        <div style={{position:'relative'}}>
+          <input type="file"accept="image/*"ref={fileRef}onChange={e=>{const f=e.target.files[0];if(f)setAvatar(URL.createObjectURL(f));}}style={{display:'none'}}/>
+          <div onClick={()=>fileRef.current.click()}style={{width:'80px',height:'80px',borderRadius:'50%',background:avatar?'transparent':'#10b981',display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontSize:'24px',fontWeight:'900',cursor:'pointer',overflow:'hidden',border:'3px solid rgba(16,185,129,0.4)',boxShadow:'0 0 20px rgba(16,185,129,0.25)'}}>
+            {avatar?<img src={avatar}style={{width:'100%',height:'100%',objectFit:'cover'}}alt=""/>:'HM'}
+          </div>
+          <div style={{position:'absolute',bottom:'0',right:'0',width:'22px',height:'22px',background:'var(--pink)',borderRadius:'50%',border:'2px solid var(--bg)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',fontSize:'11px'}}onClick={()=>fileRef.current.click()}>✎</div>
+        </div>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{display:'flex',alignItems:'center',gap:'10px',marginBottom:'4px'}}><span style={{fontSize:'20px',fontWeight:'800'}}>{prof.name}</span><span style={{fontSize:'10px',fontWeight:'700',color:'var(--pink)',background:'rgba(255,0,144,0.1)',padding:'2px 8px',borderRadius:'99px',border:'1px solid rgba(255,0,144,0.25)'}}>{tx.verified}</span></div>
+          <TrustBadge s={S.haru}vTx={tx.verified}/>
+          <div style={{fontSize:'12px',color:'var(--t3)',marginTop:'4px'}}>{tx.memberSince} 2023-11</div>
+        </div>
+        <div style={{display:'flex',gap:'20px',flexShrink:0}}>
+          {[{v:myItems.length,l:tx.listingsTab},{v:317,l:tx.reviewsTab},{v:'5.0',l:'⭐'}].map(({v,l})=><div key={l}style={{textAlign:'center'}}><div style={{fontSize:'20px',fontWeight:'800'}}>{v}</div><div style={{fontSize:'11px',color:'var(--t3)',marginTop:'2px'}}>{l}</div></div>)}
+        </div>
+      </div>
+      {/* Tabs */}
+      <div style={{display:'flex',gap:'0',borderBottom:'1px solid var(--bd)',marginBottom:'24px'}}>
+        {[[tx.editProfile,'info'],[tx.myListings,'listings']].map(([l,k])=><button key={k}onClick={()=>setTab(k)}style={{padding:'12px 20px',background:'transparent',border:'none',borderBottom:`2px solid ${tab===k?'var(--pink)':'transparent'}`,color:tab===k?'var(--pink)':'var(--t2)',fontSize:'14px',fontWeight:tab===k?'700':'500',cursor:'pointer',marginBottom:'-1px',transition:'all 0.15s'}}>{l}</button>)}
+      </div>
+      {tab==='info'&&(<div style={{animation:'fadeIn 0.25s ease'}}>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'20px'}}>
+          <div style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'16px',padding:'20px'}}>
+            <div style={{fontSize:'12px',fontWeight:'700',color:'var(--t2)',textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:'14px'}}>{tx.displayName}</div>
+            <FInput placeholder={lang==='vi'?'Tên của bạn':'你的暱稱'} value={prof.name}onChange={e=>setProf(p=>({...p,name:e.target.value}))}/>
+            <FInput label={tx.bio}textarea rows={3}placeholder={tx.bioPh}value={prof.bio}onChange={e=>setProf(p=>({...p,bio:e.target.value}))}/>
+            <PinkBtn onClick={()=>{}}>{tx.saveChanges}</PinkBtn>
+          </div>
+          <div style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'16px',padding:'20px'}}>
+            <div style={{fontSize:'12px',fontWeight:'700',color:'var(--t2)',textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:'14px'}}>{tx.contactTitle}</div>
+            {CHS.map(ch=><div key={ch.k}style={{display:'flex',alignItems:'center',gap:'10px',marginBottom:'9px'}}>
+              <div style={{width:'32px',height:'32px',borderRadius:'8px',background:ch.bg,display:'flex',alignItems:'center',justifyContent:'center',color:'#fff',fontWeight:'900',fontSize:'13px',flexShrink:0}}>{ch.icon}</div>
+              <input value={con[ch.k]}onChange={e=>setCon(c=>({...c,[ch.k]:e.target.value}))}placeholder={ch.ph}style={{flex:1,padding:'9px 11px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'8px',fontSize:'13px',color:'var(--t1)',outline:'none',fontFamily:'inherit',transition:'border-color 0.2s'}}onFocus={e=>e.target.style.borderColor='rgba(255,0,144,0.45)'}onBlur={e=>e.target.style.borderColor='var(--bd)'}/>
+            </div>)}
+            <PinkBtn onClick={()=>{}}style={{marginTop:'4px'}}>{tx.saveChanges}</PinkBtn>
+          </div>
+        </div>
+      </div>)}
+      {tab==='listings'&&(<div style={{animation:'fadeIn 0.25s ease'}}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))',gap:'14px'}}>
+          {myItems.map(m=><div key={m.id}style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'14px',overflow:'hidden'}}>
+            <div style={{height:'110px',background:`linear-gradient(135deg,${m.g[0]},${m.g[1]})`,display:'flex',alignItems:'center',justifyContent:'center'}}><span style={{fontSize:'36px',opacity:0.2}}>{EMAP[m.type]||'🎁'}</span></div>
+            <div style={{padding:'10px 12px'}}><div style={{fontSize:'12px',fontWeight:'700',marginBottom:'4px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.title}</div><div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}><CondBadge cond={m.cond}/><span style={{fontSize:'14px',fontWeight:'800',color:'var(--pink)'}}>{m.price}</span></div></div>
+          </div>)}
+        </div>
+      </div>)}
+    </div>
+  );
+}
+
+/* ── AUTH PAGE ───────────────────────────────────────────────────────────── */
+function AuthPage({lang,setPage}){
+  const tx=R[lang];
+  const[tab,setTab]=useState('login');
+  const[f,setF]=useState({email:'',username:'',password:'',confirmPwd:'',region:0,rememberMe:false,agree:false});
+  const s=k=>e=>setF(p=>({...p,[k]:e.target.type==='checkbox'?e.target.checked:(k==='region'?+e.target.value:e.target.value)}));
+  return(
+    <div style={{minHeight:'calc(100vh - 58px)',display:'flex',alignItems:'stretch'}}>
+      <div style={{flex:'0 0 42%',background:'linear-gradient(150deg,#0a0a0a,#12001a 70%)',display:'flex',flexDirection:'column',justifyContent:'center',padding:'60px 52px',position:'relative',overflow:'hidden'}}>
+        <div style={{position:'absolute',width:'400px',height:'400px',borderRadius:'50%',background:'radial-gradient(circle,rgba(255,0,144,0.1),transparent 65%)',top:'-120px',right:'-100px',pointerEvents:'none'}}></div>
+        <div style={{position:'relative',zIndex:1}}>
+          <img src="uploads/fb_avatar.png"alt=""style={{width:'48px',height:'48px',objectFit:'contain',marginBottom:'20px'}}/>
+          <div style={{fontSize:'34px',fontWeight:'800',letterSpacing:'-0.03em',lineHeight:1.1,marginBottom:'10px'}}>Fun<span style={{color:'var(--pink)'}}>Trading</span></div>
+          <div style={{fontSize:'13px',color:'rgba(255,255,255,0.35)',marginBottom:'30px'}}>{tx.heroTag}</div>
+          {tx.heroFeatures.map(([icon,text],i)=><div key={i}style={{display:'flex',alignItems:'center',gap:'12px',marginBottom:'12px'}}><div style={{width:'34px',height:'34px',background:'rgba(255,0,144,0.08)',border:'1px solid rgba(255,0,144,0.18)',borderRadius:'10px',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'15px',flexShrink:0}}>{icon}</div><span style={{fontSize:'13px',color:'rgba(255,255,255,0.5)'}}>{text}</span></div>)}
+        </div>
+      </div>
+      <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',padding:'40px 24px'}}>
+        <div style={{width:'100%',maxWidth:'400px',animation:'scaleIn 0.28s ease'}}>
+          <div style={{display:'flex',background:'var(--s2)',borderRadius:'12px',padding:'4px',marginBottom:'24px',border:'1px solid var(--bd)'}}>
+            {['login','register'].map(t=><button key={t}onClick={()=>setTab(t)}style={{flex:1,padding:'10px',background:tab===t?'var(--pink)':'transparent',border:'none',borderRadius:'9px',fontSize:'14px',fontWeight:'700',color:tab===t?'#fff':'var(--t2)',cursor:'pointer',transition:'all 0.2s',boxShadow:tab===t?'0 0 14px rgba(255,0,144,0.3)':'none'}}>{t==='login'?tx.login:tx.register}</button>)}
+          </div>
+          {tab==='login'?(<div key="l"style={{animation:'fadeIn 0.25s ease'}}>
+            <FInput label={tx.email}placeholder="you@example.com"type="email"value={f.email}onChange={s('email')}/>
+            <FInput label={tx.password}placeholder="••••••••"type="password"value={f.password}onChange={s('password')}/>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:'20px'}}>
+              <label style={{display:'flex',alignItems:'center',gap:'8px',cursor:'pointer',fontSize:'13px',color:'var(--t2)'}}><input type="checkbox"checked={f.rememberMe}onChange={s('rememberMe')}style={{accentColor:'var(--pink)'}}/>{tx.rememberMe}</label>
+              <span style={{fontSize:'13px',color:'var(--pink)',cursor:'pointer',fontWeight:'600'}}>{tx.forgotPwd}</span>
+            </div>
+            <PinkBtn onClick={()=>setPage('profile')}>{tx.loginBtn}</PinkBtn>
+            <div style={{textAlign:'center',fontSize:'13px',color:'var(--t3)',marginTop:'14px'}}>{tx.noAccount} <span onClick={()=>setTab('register')}style={{color:'var(--pink)',cursor:'pointer',fontWeight:'700'}}>{tx.register}</span></div>
+          </div>):(<div key="r"style={{animation:'fadeIn 0.25s ease'}}>
+            <FInput label={tx.username}placeholder={lang==='vi'?'Tên của bạn':lang==='en'?'Your nickname':'你的暱稱'}value={f.username}onChange={s('username')}/>
+            <FInput label={tx.email}placeholder="you@example.com"type="email"value={f.email}onChange={s('email')}/>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'11px'}}><FInput label={tx.password}placeholder="••••••••"type="password"value={f.password}onChange={s('password')}/><FInput label={tx.confirmPwd}placeholder="••••••••"type="password"value={f.confirmPwd}onChange={s('confirmPwd')}/></div>
+            <div style={{marginBottom:'13px'}}><label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'5px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{tx.region}</label><select value={f.region}onChange={s('region')}style={{width:'100%',padding:'11px 13px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'10px',fontSize:'14px',color:'var(--t1)',outline:'none',fontFamily:'inherit',cursor:'pointer'}}>{tx.regions.map((r,i)=><option key={i}value={i}>{r}</option>)}</select></div>
+            <label style={{display:'flex',gap:'10px',alignItems:'flex-start',marginBottom:'17px',cursor:'pointer'}}><input type="checkbox"checked={f.agree}onChange={s('agree')}style={{marginTop:'3px',accentColor:'var(--pink)',flexShrink:0}}/><span style={{fontSize:'12px',color:'var(--t3)',lineHeight:1.6}}>{tx.agreeTerms}</span></label>
+            <PinkBtn disabled={!f.agree}onClick={()=>{if(f.agree)setPage('profile');}}>{tx.registerBtn}</PinkBtn>
+            <div style={{textAlign:'center',fontSize:'13px',color:'var(--t3)',marginTop:'14px'}}>{tx.alreadyHave} <span onClick={()=>setTab('login')}style={{color:'var(--pink)',cursor:'pointer',fontWeight:'700'}}>{tx.login}</span></div>
+          </div>)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── POST PAGE (5 steps) ─────────────────────────────────────────────────── */
+function PostPage({lang}){
+  const tx=R[lang];
+  const[step,setStep]=useState(0);
+  const[ok,setOk]=useState(false);
+  const[imgs,setImgs]=useState([]);
+  const[cover,setCover]=useState(0);
+  const[drag,setDrag]=useState(false);
+  const[f,setF]=useState({cat:null,series:'',char:'',title:'',desc:'',tags:[],tagIn:'',cond:0,price:'',curr:0,ship:0,qty:1});
+  const uploadRef=useRef();
+  const sv=(k,v)=>setF(p=>({...p,[k]:v}));
+  const addTag=()=>{const t=f.tagIn.trim();if(t&&!f.tags.includes('#'+t))sv('tags',[...f.tags,'#'+t]);sv('tagIn','');};
+  const addImgs=files=>{const arr=Array.from(files).filter(f=>f.type.startsWith('image/'));setImgs(p=>[...p,...arr.slice(0,6-p.length).map(f=>({url:URL.createObjectURL(f)}))]);};
+  const rmImg=i=>{setImgs(p=>p.filter((_,j)=>j!==i));setCover(c=>c>=i&&c>0?c-1:c===i?0:c);};
+  const canNext=[imgs.length>0,f.cat!==null,f.title.trim()!=='',f.price.trim()!=='',true];
+  const G=f.cat!==null?CAT_G[f.cat]:['#222','#333'];
+  if(ok)return(<div style={{minHeight:'calc(100vh - 58px)',display:'flex',alignItems:'center',justifyContent:'center',padding:'40px 24px'}}><div style={{textAlign:'center',maxWidth:'380px',animation:'scaleIn 0.3s ease'}}><div style={{fontSize:'54px',marginBottom:'18px'}}>✨</div><div style={{fontSize:'22px',fontWeight:'800',marginBottom:'8px'}}>{tx.submitOk}</div><div style={{fontSize:'14px',color:'var(--t3)',lineHeight:1.7,marginBottom:'26px'}}>{tx.submitSub}</div><div style={{display:'flex',gap:'10px'}}><GhostBtn onClick={()=>{setOk(false);setStep(0);setImgs([]);setF({cat:null,series:'',char:'',title:'',desc:'',tags:[],tagIn:'',cond:0,price:'',curr:0,ship:0,qty:1});}}style={{flex:1}}>{tx.postAgain}</GhostBtn><PinkBtn onClick={()=>{}}style={{flex:1}}>{tx.viewPost}</PinkBtn></div></div></div>);
+  return(
+    <div style={{minHeight:'calc(100vh - 58px)',padding:'36px 24px'}}>
+      <div style={{maxWidth:'660px',margin:'0 auto'}}>
+        <div style={{marginBottom:'20px'}}><div style={{fontSize:'20px',fontWeight:'800'}}>{tx.postTitle}</div></div>
+        <StepBar steps={tx.steps}current={step}/>
+        <div style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'20px',padding:'24px'}}>
+          {/* Step 0: Upload */}
+          {step===0&&(<div style={{animation:'fadeIn 0.3s ease'}}>
+            {imgs.length<6&&<div onClick={()=>uploadRef.current.click()}onDragOver={e=>{e.preventDefault();setDrag(true);}}onDragLeave={()=>setDrag(false)}onDrop={e=>{e.preventDefault();setDrag(false);addImgs(e.dataTransfer.files);}}style={{border:`2px dashed ${drag?'var(--pink)':'var(--bd2)'}`,borderRadius:'16px',padding:'40px 20px',textAlign:'center',cursor:'pointer',background:drag?'rgba(255,0,144,0.05)':'var(--s2)',marginBottom:'16px',transition:'all 0.2s',boxShadow:drag?'0 0 20px rgba(255,0,144,0.15)':'none'}}>
+              <input type="file"accept="image/*"multiple ref={uploadRef}style={{display:'none'}}onChange={e=>addImgs(e.target.files)}/>
+              <div style={{fontSize:'32px',marginBottom:'10px',opacity:0.4}}>📷</div>
+              <div style={{fontSize:'14px',fontWeight:'700',marginBottom:'5px'}}>{tx.uploadEmpty}</div>
+              <div style={{fontSize:'12px',color:'var(--t3)'}}>{tx.uploadHint}</div>
+            </div>}
+            {imgs.length>0&&<div style={{marginBottom:'16px'}}>
+              <div style={{display:'flex',justifyContent:'space-between',marginBottom:'10px'}}><span style={{fontSize:'11px',fontWeight:'700',color:'var(--t2)',textTransform:'uppercase',letterSpacing:'0.06em'}}>{tx.imgCount(imgs.length)}</span></div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:'8px'}}>
+                {imgs.map((img,i)=><div key={i}onClick={()=>setCover(i)}style={{position:'relative',aspectRatio:'1',borderRadius:'10px',overflow:'hidden',border:`2px solid ${i===cover?'var(--pink)':'var(--bd)'}`,cursor:'pointer',transition:'border-color 0.2s'}}>
+                  <img src={img.url}alt=""style={{width:'100%',height:'100%',objectFit:'cover'}}/>
+                  {i===cover&&<div style={{position:'absolute',top:'5px',left:'5px',background:'var(--pink)',color:'#fff',fontSize:'8px',fontWeight:'800',padding:'2px 6px',borderRadius:'99px'}}>{tx.coverL}</div>}
+                  <button onClick={e=>{e.stopPropagation();rmImg(i);}}style={{position:'absolute',top:'5px',right:'5px',width:'18px',height:'18px',background:'rgba(0,0,0,0.65)',border:'none',borderRadius:'50%',color:'#fff',fontSize:'11px',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>×</button>
+                </div>)}
+                {imgs.length<6&&<div onClick={()=>uploadRef.current.click()}style={{aspectRatio:'1',borderRadius:'10px',border:'2px dashed var(--bd2)',background:'var(--s2)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer'}}onMouseEnter={e=>e.currentTarget.style.borderColor='rgba(255,0,144,0.4)'}onMouseLeave={e=>e.currentTarget.style.borderColor='var(--bd2)'}><span style={{fontSize:'20px',opacity:0.3,color:'var(--pink)'}}>+</span></div>}
+              </div>
+            </div>}
+            <div style={{background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'12px',padding:'13px 16px',display:'flex',gap:'12px',flexWrap:'wrap'}}>
+              {tx.tips.map((tip,i)=><div key={i}style={{display:'flex',alignItems:'flex-start',gap:'7px',flex:'1 1 150px'}}><span style={{color:'var(--pink)',fontSize:'11px',flexShrink:0,marginTop:'3px'}}>✦</span><span style={{fontSize:'12px',color:'var(--t3)',lineHeight:1.55}}>{tip}</span></div>)}
+            </div>
+          </div>)}
+          {/* Step 1: Category */}
+          {step===1&&(<div style={{animation:'fadeIn 0.3s ease'}}><div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:'8px'}}>
+            {tx.categories.map((c,i)=><button key={i}onClick={()=>sv('cat',i)}style={{padding:'13px 5px',background:f.cat===i?`linear-gradient(135deg,${CAT_G[i][0]},${CAT_G[i][1]})`:'var(--s2)',border:`2px solid ${f.cat===i?'var(--pink)':'var(--bd)'}`,borderRadius:'13px',cursor:'pointer',display:'flex',flexDirection:'column',alignItems:'center',gap:'7px',transition:'all 0.18s',boxShadow:f.cat===i?'0 0 14px rgba(255,0,144,0.25)':'none'}}><span style={{fontSize:'20px'}}>{CAT_E[i]}</span><span style={{fontSize:'10.5px',fontWeight:'700',color:f.cat===i?'#fff':'var(--t2)',textAlign:'center',lineHeight:1.3}}>{c}</span></button>)}
+          </div></div>)}
+          {/* Step 2: Details */}
+          {step===2&&(<div style={{animation:'fadeIn 0.3s ease'}}>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'11px'}}><FInput label={tx.seriesL}placeholder={tx.seriesPh}value={f.series}onChange={e=>sv('series',e.target.value)}/><FInput label={tx.charL}placeholder={tx.charPh}value={f.char}onChange={e=>sv('char',e.target.value)}/></div>
+            <FInput label={tx.titleL}placeholder={tx.titlePh}value={f.title}onChange={e=>sv('title',e.target.value)}/>
+            <FInput label={tx.descL}textarea rows={4}placeholder={tx.descPh}value={f.desc}onChange={e=>sv('desc',e.target.value)}/>
+            <div><label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'7px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{tx.tagL}</label>
+              {f.tags.length>0&&<div style={{display:'flex',gap:'5px',flexWrap:'wrap',marginBottom:'7px'}}>{f.tags.map((t,i)=><span key={i}onClick={()=>sv('tags',f.tags.filter((_,j)=>j!==i))}style={{fontSize:'12px',color:'var(--pink)',background:'rgba(255,0,144,0.1)',border:'1px solid rgba(255,0,144,0.22)',padding:'3px 9px',borderRadius:'99px',cursor:'pointer'}}>{t} ×</span>)}</div>}
+              <div style={{display:'flex',gap:'7px'}}><input value={f.tagIn}onChange={e=>sv('tagIn',e.target.value)}onKeyDown={e=>e.key==='Enter'&&(e.preventDefault(),addTag())}placeholder={tx.tagPh}style={{flex:1,padding:'10px 11px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'9px',fontSize:'13px',color:'var(--t1)',outline:'none',fontFamily:'inherit',transition:'border-color 0.2s'}}onFocus={e=>e.target.style.borderColor='rgba(255,0,144,0.45)'}onBlur={e=>e.target.style.borderColor='var(--bd)'}/><button onClick={addTag}style={{padding:'10px 14px',background:'rgba(255,0,144,0.1)',border:'1px solid rgba(255,0,144,0.22)',borderRadius:'9px',color:'var(--pink)',fontSize:'14px',fontWeight:'700',cursor:'pointer'}}>+</button></div>
+            </div>
+          </div>)}
+          {/* Step 3: Pricing */}
+          {step===3&&(<div style={{animation:'fadeIn 0.3s ease'}}>
+            <div style={{marginBottom:'16px'}}><label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'9px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{tx.condL}</label><div style={{display:'flex',flexWrap:'wrap',gap:'7px'}}>{tx.conds.map((c,i)=><button key={i}onClick={()=>sv('cond',i)}style={{padding:'7px 14px',background:f.cond===i?'rgba(255,0,144,0.12)':'var(--s2)',border:`1.5px solid ${f.cond===i?'var(--pink)':'var(--bd)'}`,borderRadius:'99px',fontSize:'12.5px',fontWeight:f.cond===i?'700':'500',color:f.cond===i?'var(--pink)':'var(--t2)',cursor:'pointer',transition:'all 0.15s'}}>{c}</button>)}</div></div>
+            <div style={{marginBottom:'16px'}}><label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'7px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{tx.priceL}</label><div style={{display:'flex',gap:'8px'}}><select value={f.curr}onChange={e=>sv('curr',+e.target.value)}style={{padding:'11px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'10px',fontSize:'14px',color:'var(--t1)',outline:'none',fontFamily:'inherit',cursor:'pointer'}}>{tx.curr.map((c,i)=><option key={i}value={i}>{c}</option>)}</select><input value={f.price}onChange={e=>sv('price',e.target.value)}type="number"min="0"placeholder={tx.pricePh}style={{flex:1,padding:'11px 13px',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'10px',fontSize:'14px',color:'var(--t1)',outline:'none',fontFamily:'inherit',transition:'border-color 0.2s'}}onFocus={e=>e.target.style.borderColor='rgba(255,0,144,0.45)'}onBlur={e=>e.target.style.borderColor='var(--bd)'}/></div></div>
+            <div style={{marginBottom:'16px'}}><label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'9px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{tx.shipL}</label><div style={{display:'flex',gap:'7px'}}>{tx.ship.map((v,i)=><button key={i}onClick={()=>sv('ship',i)}style={{flex:1,padding:'9px 0',background:f.ship===i?'rgba(255,0,144,0.12)':'var(--s2)',border:`1.5px solid ${f.ship===i?'var(--pink)':'var(--bd)'}`,borderRadius:'10px',fontSize:'12.5px',fontWeight:f.ship===i?'700':'500',color:f.ship===i?'var(--pink)':'var(--t2)',cursor:'pointer',transition:'all 0.15s',textAlign:'center'}}>{v}</button>)}</div></div>
+            <div><label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'7px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{tx.qtyL}</label><div style={{display:'inline-flex',alignItems:'center',background:'var(--s2)',border:'1px solid var(--bd)',borderRadius:'10px',overflow:'hidden'}}><button onClick={()=>sv('qty',Math.max(1,f.qty-1))}style={{width:'40px',height:'40px',background:'transparent',border:'none',color:'var(--t1)',fontSize:'19px',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>−</button><span style={{width:'48px',textAlign:'center',fontSize:'15px',fontWeight:'700'}}>{f.qty}</span><button onClick={()=>sv('qty',f.qty+1)}style={{width:'40px',height:'40px',background:'transparent',border:'none',color:'var(--t1)',fontSize:'19px',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>+</button></div></div>
+          </div>)}
+          {/* Step 4: Preview */}
+          {step===4&&(<div style={{animation:'fadeIn 0.3s ease'}}>
+            <label style={{display:'block',fontSize:'11px',fontWeight:'700',color:'var(--t2)',marginBottom:'13px',letterSpacing:'0.06em',textTransform:'uppercase'}}>{tx.previewT}</label>
+            <div style={{display:'flex',gap:'20px',alignItems:'flex-start',flexWrap:'wrap'}}>
+              <div style={{background:'#111',border:'1px solid rgba(255,0,144,0.2)',borderRadius:'14px',overflow:'hidden',width:'190px',flexShrink:0}}>
+                <div style={{height:'130px',background:`linear-gradient(135deg,${G[0]},${G[1]})`,display:'flex',alignItems:'center',justifyContent:'center',position:'relative'}}><span style={{fontSize:'40px',opacity:0.2}}>{f.cat!==null?CAT_E[f.cat]:'🎁'}</span>{f.cat!==null&&<div style={{position:'absolute',top:'8px',left:'8px',background:'rgba(0,0,0,0.45)',backdropFilter:'blur(8px)',color:'#fff',fontSize:'9px',fontWeight:'700',padding:'3px 8px',borderRadius:'99px'}}>{tx.categories[f.cat]}</div>}</div>
+                <div style={{padding:'11px'}}>{f.series&&<div style={{fontSize:'9px',fontWeight:'800',color:'var(--pink)',textTransform:'uppercase',letterSpacing:'0.06em',marginBottom:'3px'}}>{f.series}</div>}<div style={{fontSize:'12.5px',fontWeight:'700',lineHeight:1.4,marginBottom:'7px'}}>{f.title||'—'}</div><div style={{fontSize:'15px',fontWeight:'800'}}>{tx.curr[f.curr]}{f.price||'—'}</div></div>
+              </div>
+              <div style={{flex:1,minWidth:'150px'}}>
+                {[[tx.condL,tx.conds[f.cond]],[tx.priceL,f.price?`${tx.curr[f.curr]}${f.price}`:'—'],[tx.shipL,tx.ship[f.ship]],[tx.qtyL,f.qty]].map(([k,v])=><div key={k}style={{display:'flex',justifyContent:'space-between',padding:'8px 0',borderBottom:'1px solid var(--bd)',fontSize:'13px'}}><span style={{color:'var(--t3)'}}>{k}</span><span style={{fontWeight:'600'}}>{v}</span></div>)}
+              </div>
+            </div>
+            <div style={{marginTop:'13px',padding:'11px 13px',background:'rgba(234,179,8,0.07)',border:'1px solid rgba(234,179,8,0.18)',borderRadius:'10px',fontSize:'12px',color:'rgba(253,224,71,0.75)',lineHeight:1.6}}>{tx.previewN}</div>
+          </div>)}
+          <div style={{display:'flex',gap:'9px',marginTop:'20px'}}>
+            {step>0&&<GhostBtn onClick={()=>setStep(s=>s-1)}style={{flex:'0 0 74px'}}>{tx.back2}</GhostBtn>}
+            <PinkBtn disabled={!canNext[step]}onClick={()=>{if(!canNext[step])return;if(step===4)setOk(true);else setStep(s=>s+1);}}style={{flex:1}}>{step===4?tx.submitBtn:tx.next}</PinkBtn>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+function AppHeader({page,setPage,lang,setLang}){
+  const tx=R[lang];
+  const NAV=[{k:'home',l:tx.homeNav},{k:'post',l:tx.postNav},{k:'profile',l:tx.profileNav},{k:'auth',l:tx.loginNav}];
+  return(
+    <header style={{background:'rgba(8,8,8,0.94)',backdropFilter:'blur(20px)',borderBottom:'1px solid var(--bd)',position:'sticky',top:0,zIndex:100}}>
+      <div style={{maxWidth:'1440px',margin:'0 auto',padding:'0 24px',display:'flex',alignItems:'center',height:'56px',gap:'12px'}}>
+        <div onClick={()=>setPage('home')}style={{display:'flex',alignItems:'center',gap:'9px',flexShrink:0,cursor:'pointer'}}>
+          <img src="uploads/fb_avatar.png"alt=""style={{width:'28px',height:'28px',objectFit:'contain'}}/>
+          <div style={{lineHeight:1}}><div style={{fontSize:'15px',fontWeight:'800',letterSpacing:'-0.02em'}}>FunTrading</div><div style={{fontSize:'8px',fontWeight:'600',color:'var(--pink)',letterSpacing:'0.09em',textTransform:'uppercase',marginTop:'2px'}}>by FunFusion</div></div>
+        </div>
+        {page==='home'&&<div style={{flex:1,maxWidth:'400px',display:'flex',alignItems:'center',gap:'9px',background:'var(--s2)',borderRadius:'11px',padding:'0 12px',height:'36px',border:'1px solid var(--bd)'}}>
+          <svg width="14"height="14"viewBox="0 0 24 24"fill="none"stroke="rgba(255,255,255,0.28)"strokeWidth="2.5"strokeLinecap="round"strokeLinejoin="round"><circle cx="11"cy="11"r="8"/><line x1="21"y1="21"x2="16.65"y2="16.65"/></svg>
+          <input placeholder={tx.search}style={{flex:1,border:'none',background:'transparent',fontSize:'13px',color:'rgba(255,255,255,0.65)',outline:'none',fontFamily:'inherit'}}/>
+        </div>}
+        <div style={{display:'flex',gap:'3px',marginLeft:'auto'}}>
+          {NAV.map(n=>n.k==='auth'?<button key="auth"onClick={()=>setPage('auth')}style={{padding:'7px 14px',background:'var(--pink)',border:'none',borderRadius:'99px',fontSize:'12px',fontWeight:'700',color:'#fff',cursor:'pointer',boxShadow:'0 0 12px rgba(255,0,144,0.28)',whiteSpace:'nowrap',transition:'all 0.15s',marginLeft:'4px'}}>{n.l}</button>:<button key={n.k}onClick={()=>setPage(n.k)}style={{padding:'7px 12px',background:page===n.k?'rgba(255,0,144,0.1)':'transparent',border:`1px solid ${page===n.k?'rgba(255,0,144,0.3)':'transparent'}`,borderRadius:'99px',fontSize:'12px',fontWeight:page===n.k?'700':'500',color:page===n.k?'var(--pink)':'var(--t2)',cursor:'pointer',transition:'all 0.15s',whiteSpace:'nowrap'}}>{n.l}</button>)}
+        </div>
+        <div style={{display:'flex',gap:'3px',flexShrink:0}}>
+          {['vi','zh','en'].map(l=><button key={l}onClick={()=>setLang(l)}style={{padding:'5px 7px',background:lang===l?'var(--pink)':'transparent',border:`1px solid ${lang===l?'var(--pink)':'var(--bd)'}`,borderRadius:'7px',fontSize:'10px',fontWeight:'700',color:lang===l?'#fff':'var(--t3)',cursor:'pointer',transition:'all 0.15s'}}>{R[l].label}</button>)}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/* ── App ─────────────────────────────────────────────────────────────────── */
+function App(){
+  const[page,setPage]=useState('home');
+  const[lang,setLang]=useState('vi');
+  const[selItem,setSelItem]=useState(null);
+  const[selSeller,setSelSeller]=useState(null);
+  const[prevPage,setPrevPage]=useState('home');
+  const tx=R[lang];
+  const nav=p=>{setPrevPage(page);setPage(p);};
+  const openItem=item=>{setSelItem(item);setPrevPage(page);setPage('item');};
+  const openSeller=seller=>{setSelSeller(seller);setPrevPage(page);setPage('seller');};
+  const goBack=()=>{setPage(prevPage);};
+  return(
+    <div>
+      <AppHeader page={page}setPage={nav}lang={lang}setLang={setLang}/>
+      {page==='home'   &&<HomePage    lang={lang}onView={openItem}onViewSeller={openSeller}/>}
+      {page==='item'   &&selItem&&<ItemPage item={selItem}tx={tx}onBack={goBack}onViewSeller={openSeller}onView={openItem}/>}
+      {page==='seller' &&selSeller&&<SellerPage seller={selSeller}tx={tx}onBack={goBack}onView={openItem}/>}
+      {page==='post'   &&<PostPage    lang={lang}/>}
+      {page==='profile'&&<ProfilePage lang={lang}/>}
+      {page==='auth'   &&<AuthPage    lang={lang}setPage={nav}/>}
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

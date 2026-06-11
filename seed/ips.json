@@ -1,0 +1,55 @@
+{
+  "_comment": "Starter IP library for cold-start search. name_en is the display/canonical, aliases[] feed fuzzy search. Expand to your top 50-100 IPs before launch. characters[] nest under each IP.",
+
+  "ips": [
+    {
+      "slug": "atvncg", "domain": "vpop",
+      "name_en": "ATVNCG", "name_zh": "披荆斩棘越南版", "name_vi": "Anh Trai Vượt Ngàn Chông Gai",
+      "aliases": ["ATVNCG", "Anh Trai Vượt Ngàn Chông Gai", "披荆斩棘", "anh trai"],
+      "characters": []
+    },
+    {
+      "slug": "atsh", "domain": "vpop",
+      "name_en": "ATSH", "name_zh": "成团之夜越南", "name_vi": "Anh Trai Say Hi",
+      "aliases": ["ATSH", "Anh Trai Say Hi", "say hi"],
+      "characters": []
+    },
+    {
+      "slug": "blackpink", "domain": "kpop",
+      "name_en": "BLACKPINK", "name_zh": "粉墨", "name_vi": "BLACKPINK",
+      "aliases": ["BLACKPINK", "BP", "粉墨", "블랙핑크"],
+      "characters": [
+        { "slug": "jisoo",  "name_en": "Jisoo",  "aliases": ["Jisoo", "지수", "智秀"] },
+        { "slug": "jennie", "name_en": "Jennie", "aliases": ["Jennie", "제니", "珍妮"] },
+        { "slug": "rose",   "name_en": "Rosé",   "aliases": ["Rose", "로제", "Rosé"] },
+        { "slug": "lisa",   "name_en": "Lisa",   "aliases": ["Lisa", "리사", "丽莎"] }
+      ]
+    },
+    {
+      "slug": "jjk", "domain": "anime",
+      "name_en": "Jujutsu Kaisen", "name_zh": "咒术回战", "name_vi": "Jujutsu Kaisen",
+      "aliases": ["Jujutsu Kaisen", "JJK", "咒术回战", "呪術廻戦"],
+      "characters": [
+        { "slug": "gojo",   "name_en": "Gojo Satoru",  "aliases": ["Gojo", "五条悟", "五条"] },
+        { "slug": "itadori","name_en": "Itadori Yuji", "aliases": ["Itadori", "虎杖悠仁", "虎杖"] }
+      ]
+    },
+    {
+      "slug": "genshin", "domain": "game",
+      "name_en": "Genshin Impact", "name_zh": "原神", "name_vi": "Genshin Impact",
+      "aliases": ["Genshin Impact", "Genshin", "原神", "原神Impact"],
+      "characters": [
+        { "slug": "zhongli", "name_en": "Zhongli", "aliases": ["Zhongli", "钟离"] },
+        { "slug": "raiden",  "name_en": "Raiden Shogun", "aliases": ["Raiden", "雷电将军", "影"] }
+      ]
+    },
+    {
+      "slug": "hololive", "domain": "vtuber",
+      "name_en": "hololive", "name_zh": "hololive", "name_vi": "hololive",
+      "aliases": ["hololive", "ホロライブ", "hololive production"],
+      "characters": [
+        { "slug": "gawr-gura", "name_en": "Gawr Gura", "aliases": ["Gura", "がうるぐら"] }
+      ]
+    }
+  ]
+}

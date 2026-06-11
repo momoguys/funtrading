@@ -1,0 +1,389 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e7] [cursor=pointer]:
+        - generic [ref=e8]: FunTrading
+        - generic [ref=e9]: by FunFusion
+      - generic [ref=e10]:
+        - button "Browse" [ref=e11] [cursor=pointer]
+        - button "List Item" [ref=e12] [cursor=pointer]
+        - button "Profile" [ref=e13] [cursor=pointer]
+        - button "Login" [ref=e14] [cursor=pointer]
+      - combobox [ref=e16] [cursor=pointer]:
+        - option "VI"
+        - option "繁中"
+        - option "EN" [selected]
+  - generic [ref=e18]:
+    - generic [ref=e20]:
+      - generic [ref=e21]:
+        - img [ref=e22]
+        - textbox "Search series, characters, merch..." [ref=e25]
+        - button "+" [ref=e27] [cursor=pointer]
+      - button "All" [ref=e29] [cursor=pointer]
+      - button "Cards" [ref=e30] [cursor=pointer]
+      - button "Dolls & Plush" [ref=e31] [cursor=pointer]
+      - button "Badges & Pins" [ref=e32] [cursor=pointer]
+      - button "Charms & Keyrings" [ref=e33] [cursor=pointer]
+      - button "Standees & Figures" [ref=e34] [cursor=pointer]
+      - button "Fan Goods" [ref=e35] [cursor=pointer]
+      - button "Apparel" [ref=e36] [cursor=pointer]
+      - button "Jewelry" [ref=e37] [cursor=pointer]
+      - button "Albums & Print" [ref=e38] [cursor=pointer]
+      - button "Bags & Storage" [ref=e39] [cursor=pointer]
+      - button "Other" [ref=e40] [cursor=pointer]
+      - button "♥ My Favs" [ref=e42] [cursor=pointer]
+      - button "Delisted" [ref=e43] [cursor=pointer]
+      - combobox [ref=e44]:
+        - option "Newest" [selected]
+        - option "Price Low→High"
+        - option "Price High→Low"
+        - option "Top Rated"
+    - main [ref=e45]:
+      - generic [ref=e46]:
+        - generic [ref=e51]:
+          - generic [ref=e53]: i米米米
+          - generic [ref=e54] [cursor=pointer]:
+            - generic [ref=e55]: 急急急
+            - generic: PID000017
+          - generic [ref=e57]:
+            - generic [ref=e58]: 7成新
+            - generic [ref=e59]: 玩偶
+          - generic [ref=e61]:
+            - generic [ref=e62] [cursor=pointer]: S
+            - generic [ref=e63] [cursor=pointer]:
+              - generic [ref=e64]:
+                - generic [ref=e65]: SakuraGoods
+                - generic [ref=e66]: Verified
+              - generic [ref=e67]:
+                - generic [ref=e68]:
+                  - img [ref=e69]
+                  - img [ref=e71]
+                  - img [ref=e73]
+                  - img [ref=e75]
+                  - img [ref=e77]
+                - generic [ref=e79]: "4.9"
+                - generic [ref=e80]: Verified
+            - generic [ref=e81]: 10000 VND
+          - button "Contact Seller" [ref=e82] [cursor=pointer]
+        - generic [ref=e87]:
+          - generic [ref=e89]: jijijiij
+          - generic [ref=e90] [cursor=pointer]:
+            - generic [ref=e91]: "9999999"
+            - generic: PID000015
+          - generic [ref=e93]:
+            - generic [ref=e94]: 全新未拆
+            - generic [ref=e95]: 限量套組
+          - generic [ref=e97]:
+            - generic [ref=e98] [cursor=pointer]: O
+            - generic [ref=e99] [cursor=pointer]:
+              - generic [ref=e100]:
+                - generic [ref=e101]: OtakuCircle
+                - generic [ref=e102]: Verified
+              - generic [ref=e103]:
+                - generic [ref=e104]:
+                  - img [ref=e105]
+                  - img [ref=e107]
+                  - img [ref=e109]
+                  - img [ref=e111]
+                  - img [ref=e113]
+                - generic [ref=e115]: "4.7"
+                - generic [ref=e116]: Verified
+            - generic [ref=e117]: NT$9999
+          - button "Contact Seller" [ref=e118] [cursor=pointer]
+        - generic [ref=e123]:
+          - generic [ref=e125]: 日惹人
+          - generic [ref=e126] [cursor=pointer]:
+            - generic [ref=e127]: 日惹人日惹人
+            - generic: PID000013
+          - generic [ref=e129]:
+            - generic [ref=e130]: 全新未拆
+            - generic [ref=e131]: 卡牌
+          - generic [ref=e133]:
+            - generic [ref=e134] [cursor=pointer]: B
+            - generic [ref=e135] [cursor=pointer]:
+              - generic [ref=e137]: BrowserTest
+              - generic [ref=e138]:
+                - generic [ref=e139]:
+                  - img [ref=e140]
+                  - img [ref=e142]
+                  - img [ref=e144]
+                  - img [ref=e146]
+                  - img [ref=e148]
+                - generic [ref=e150]: "0.0"
+            - generic [ref=e151]: NT$33333
+          - button "Contact Seller" [ref=e152] [cursor=pointer]
+        - generic [ref=e153]:
+          - generic [ref=e157] [cursor=pointer]: 📦
+          - generic [ref=e158]:
+            - generic [ref=e160]: 原神
+            - generic [ref=e161] [cursor=pointer]:
+              - generic [ref=e162]: 原神 胡桃 生日限定 小卡套組
+              - generic: PID000003
+            - generic [ref=e164]:
+              - generic [ref=e165]: 全新
+              - generic [ref=e166]: 卡牌
+            - generic [ref=e168]:
+              - generic [ref=e169] [cursor=pointer]: H
+              - generic [ref=e170] [cursor=pointer]:
+                - generic [ref=e171]:
+                  - generic [ref=e172]: HaruMerch
+                  - generic [ref=e173]: Verified
+                - generic [ref=e174]:
+                  - generic [ref=e175]:
+                    - img [ref=e176]
+                    - img [ref=e178]
+                    - img [ref=e180]
+                    - img [ref=e182]
+                    - img [ref=e184]
+                  - generic [ref=e186]: "5.0"
+                  - generic [ref=e187]: Verified
+              - generic [ref=e188]: NT$150
+            - button "Contact Seller" [ref=e189] [cursor=pointer]
+        - generic [ref=e190]:
+          - generic [ref=e194] [cursor=pointer]: 📦
+          - generic [ref=e195]:
+            - generic [ref=e197]: 進擊的巨人
+            - generic [ref=e198] [cursor=pointer]:
+              - generic [ref=e199]: 進擊の巨人 最終季 精裝畫集
+              - generic: PID000004
+            - generic [ref=e201]:
+              - generic [ref=e202]: 全新未拆
+              - generic [ref=e203]: 畫集
+            - generic [ref=e205]:
+              - generic [ref=e206] [cursor=pointer]: V
+              - generic [ref=e207] [cursor=pointer]:
+                - generic [ref=e208]:
+                  - generic [ref=e209]: VTuberShop
+                  - generic [ref=e210]: Verified
+                - generic [ref=e211]:
+                  - generic [ref=e212]:
+                    - img [ref=e213]
+                    - img [ref=e215]
+                    - img [ref=e217]
+                    - img [ref=e219]
+                    - img [ref=e221]
+                  - generic [ref=e223]: "4.8"
+                  - generic [ref=e224]: Verified
+              - generic [ref=e225]: NT$680
+            - button "Contact Seller" [ref=e226] [cursor=pointer]
+        - generic [ref=e227]:
+          - generic [ref=e231] [cursor=pointer]: 📦
+          - generic [ref=e232]:
+            - generic [ref=e234]: Hololive
+            - generic [ref=e235] [cursor=pointer]:
+              - generic [ref=e236]: Hololive 可莉 官方周邊套組
+              - generic: PID000005
+            - generic [ref=e238]:
+              - generic [ref=e239]: 全新
+              - generic [ref=e240]: 公仔
+            - generic [ref=e242]:
+              - generic [ref=e243] [cursor=pointer]: G
+              - generic [ref=e244] [cursor=pointer]:
+                - generic [ref=e246]: GenshinStore
+                - generic [ref=e247]:
+                  - generic [ref=e248]:
+                    - img [ref=e249]
+                    - img [ref=e251]
+                    - img [ref=e253]
+                    - img [ref=e255]
+                    - img [ref=e257]
+                  - generic [ref=e259]: "4.5"
+              - generic [ref=e260]: NT$1200
+            - button "Contact Seller" [ref=e261] [cursor=pointer]
+        - generic [ref=e262]:
+          - generic [ref=e266] [cursor=pointer]: 📦
+          - generic [ref=e267]:
+            - generic [ref=e269]: 藍色監獄
+            - generic [ref=e270] [cursor=pointer]:
+              - generic [ref=e271]: 藍色監獄 潔世一 場刊 親簽版
+              - generic: PID000006
+            - generic [ref=e273]:
+              - generic [ref=e274]: 良品
+              - generic [ref=e275]: 場刊
+            - generic [ref=e277]:
+              - generic [ref=e278] [cursor=pointer]: A
+              - generic [ref=e279] [cursor=pointer]:
+                - generic [ref=e280]:
+                  - generic [ref=e281]: AnimeFair
+                  - generic [ref=e282]: Verified
+                - generic [ref=e283]:
+                  - generic [ref=e284]:
+                    - img [ref=e285]
+                    - img [ref=e287]
+                    - img [ref=e289]
+                    - img [ref=e291]
+                    - img [ref=e293]
+                  - generic [ref=e295]: "4.6"
+                  - generic [ref=e296]: Verified
+              - generic [ref=e297]: NT$450
+            - button "Contact Seller" [ref=e298] [cursor=pointer]
+        - generic [ref=e299]:
+          - generic [ref=e303] [cursor=pointer]: 📦
+          - generic [ref=e304]:
+            - generic [ref=e306]: SPY×FAMILY
+            - generic [ref=e307] [cursor=pointer]:
+              - generic [ref=e308]: SPY×FAMILY 阿尼亞 Q版 玩偶
+              - generic: PID000007
+            - generic [ref=e310]:
+              - generic [ref=e311]: 全新
+              - generic [ref=e312]: 玩偶
+            - generic [ref=e314]:
+              - generic [ref=e315] [cursor=pointer]: C
+              - generic [ref=e316] [cursor=pointer]:
+                - generic [ref=e317]:
+                  - generic [ref=e318]: CardHunter
+                  - generic [ref=e319]: Verified
+                - generic [ref=e320]:
+                  - generic [ref=e321]:
+                    - img [ref=e322]
+                    - img [ref=e324]
+                    - img [ref=e326]
+                    - img [ref=e328]
+                    - img [ref=e330]
+                  - generic [ref=e332]: "4.9"
+                  - generic [ref=e333]: Verified
+              - generic [ref=e334]: NT$520
+            - button "Contact Seller" [ref=e335] [cursor=pointer]
+        - generic [ref=e336]:
+          - generic [ref=e340] [cursor=pointer]: 📦
+          - generic [ref=e341]:
+            - generic [ref=e343]: 鏈鋸人
+            - generic [ref=e344] [cursor=pointer]:
+              - generic [ref=e345]: 鏈鋸人 波奇塔 限量搪膠公仔
+              - generic: PID000008
+            - generic [ref=e347]:
+              - generic [ref=e348]: 全新未開封
+              - generic [ref=e349]: 公仔
+            - generic [ref=e351]:
+              - generic [ref=e352] [cursor=pointer]: "Y"
+              - generic [ref=e353] [cursor=pointer]:
+                - generic [ref=e354]:
+                  - generic [ref=e355]: YGOStation
+                  - generic [ref=e356]: Verified
+                - generic [ref=e357]:
+                  - generic [ref=e358]:
+                    - img [ref=e359]
+                    - img [ref=e361]
+                    - img [ref=e363]
+                    - img [ref=e365]
+                    - img [ref=e367]
+                  - generic [ref=e369]: "4.8"
+                  - generic [ref=e370]: Verified
+              - generic [ref=e371]: NT$890
+            - button "Contact Seller" [ref=e372] [cursor=pointer]
+        - generic [ref=e373]:
+          - generic [ref=e377] [cursor=pointer]: 📦
+          - generic [ref=e378]:
+            - generic [ref=e380]: 寶可夢 TCG
+            - generic [ref=e381] [cursor=pointer]:
+              - generic [ref=e382]: 寶可夢 噴火龍 Base Set Holo
+              - generic: PID000009
+            - generic [ref=e384]:
+              - generic [ref=e385]: PSA 9
+              - generic [ref=e386]: 卡牌
+            - generic [ref=e388]:
+              - generic [ref=e389] [cursor=pointer]: S
+              - generic [ref=e390] [cursor=pointer]:
+                - generic [ref=e391]:
+                  - generic [ref=e392]: SakuraGoods
+                  - generic [ref=e393]: Verified
+                - generic [ref=e394]:
+                  - generic [ref=e395]:
+                    - img [ref=e396]
+                    - img [ref=e398]
+                    - img [ref=e400]
+                    - img [ref=e402]
+                    - img [ref=e404]
+                  - generic [ref=e406]: "4.9"
+                  - generic [ref=e407]: Verified
+              - generic [ref=e408]: NT$5500
+            - button "Contact Seller" [ref=e409] [cursor=pointer]
+        - generic [ref=e410]:
+          - generic [ref=e414] [cursor=pointer]: 📦
+          - generic [ref=e415]:
+            - generic [ref=e417]: 遊戲王
+            - generic [ref=e418] [cursor=pointer]:
+              - generic [ref=e419]: 遊戲王 青眼白龍 1st Ed PSA10
+              - generic: PID000010
+            - generic [ref=e421]:
+              - generic [ref=e422]: PSA 10
+              - generic [ref=e423]: 卡牌
+            - generic [ref=e425]:
+              - generic [ref=e426] [cursor=pointer]: O
+              - generic [ref=e427] [cursor=pointer]:
+                - generic [ref=e428]:
+                  - generic [ref=e429]: OtakuCircle
+                  - generic [ref=e430]: Verified
+                - generic [ref=e431]:
+                  - generic [ref=e432]:
+                    - img [ref=e433]
+                    - img [ref=e435]
+                    - img [ref=e437]
+                    - img [ref=e439]
+                    - img [ref=e441]
+                  - generic [ref=e443]: "4.7"
+                  - generic [ref=e444]: Verified
+              - generic [ref=e445]: NT$12800
+            - button "Contact Seller" [ref=e446] [cursor=pointer]
+        - generic [ref=e447]:
+          - generic [ref=e451] [cursor=pointer]: 📦
+          - generic [ref=e452]:
+            - generic [ref=e454]: 我的英雄學院
+            - generic [ref=e455] [cursor=pointer]:
+              - generic [ref=e456]: 我的英雄學院 吧唧盲盒全明星
+              - generic: PID000011
+            - generic [ref=e458]:
+              - generic [ref=e459]: 全新
+              - generic [ref=e460]: 吧唧
+            - generic [ref=e462]:
+              - generic [ref=e463] [cursor=pointer]: H
+              - generic [ref=e464] [cursor=pointer]:
+                - generic [ref=e465]:
+                  - generic [ref=e466]: HaruMerch
+                  - generic [ref=e467]: Verified
+                - generic [ref=e468]:
+                  - generic [ref=e469]:
+                    - img [ref=e470]
+                    - img [ref=e472]
+                    - img [ref=e474]
+                    - img [ref=e476]
+                    - img [ref=e478]
+                  - generic [ref=e480]: "5.0"
+                  - generic [ref=e481]: Verified
+              - generic [ref=e482]: NT$200
+            - button "Contact Seller" [ref=e483] [cursor=pointer]
+        - generic [ref=e484]:
+          - generic [ref=e488] [cursor=pointer]: 📦
+          - generic [ref=e489]:
+            - generic [ref=e491]: JOJO奇妙冒險
+            - generic [ref=e492] [cursor=pointer]:
+              - generic [ref=e493]: JOJO 承太郎 × DIO 雙面扇子
+              - generic: PID000012
+            - generic [ref=e495]:
+              - generic [ref=e496]: 7成新
+              - generic [ref=e497]: 文具
+            - generic [ref=e499]:
+              - generic [ref=e500] [cursor=pointer]: V
+              - generic [ref=e501] [cursor=pointer]:
+                - generic [ref=e502]:
+                  - generic [ref=e503]: VTuberShop
+                  - generic [ref=e504]: Verified
+                - generic [ref=e505]:
+                  - generic [ref=e506]:
+                    - img [ref=e507]
+                    - img [ref=e509]
+                    - img [ref=e511]
+                    - img [ref=e513]
+                    - img [ref=e515]
+                  - generic [ref=e517]: "4.8"
+                  - generic [ref=e518]: Verified
+              - generic [ref=e519]: NT$320
+            - button "Contact Seller" [ref=e520] [cursor=pointer]
+  - contentinfo [ref=e522]:
+    - generic [ref=e523]: © 2026 FunTrading
+    - link "Terms" [ref=e524] [cursor=pointer]:
+      - /url: "#"
+    - link "Privacy" [ref=e525] [cursor=pointer]:
+      - /url: "#"
+    - link "Contact" [ref=e526] [cursor=pointer]:
+      - /url: "#"

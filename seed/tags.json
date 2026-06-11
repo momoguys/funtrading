@@ -1,0 +1,28 @@
+{
+  "_comment": "canonical tags use fandom/ACG English jargon. synonyms[] map zh/vi variants -> canonical at import. group is for admin grouping only.",
+
+  "tags": [
+    { "slug": "official",   "group": "type",    "name_en": "official",   "synonyms": ["官方", "正版", "chính hãng", "official goods"] },
+    { "slug": "fanmade",    "group": "type",    "name_en": "fanmade",    "synonyms": ["同人", "饭制", "fan made", "non-official"] },
+    { "slug": "handmade",   "group": "type",    "name_en": "handmade",   "synonyms": ["自制", "手作", "handmade"] },
+
+    { "slug": "goods",      "group": "scene",   "name_en": "goods",      "synonyms": ["谷子", "グッズ", "周边"] },
+    { "slug": "birthday",   "group": "scene",   "name_en": "birthday",   "synonyms": ["生日应援", "生应", "sinh nhật", "bday"] },
+    { "slug": "comeback",   "group": "scene",   "name_en": "comeback",   "synonyms": ["回归", "cb"] },
+    { "slug": "fansign",    "group": "scene",   "name_en": "fansign",    "synonyms": ["签售", "fmsign", "fs"] },
+    { "slug": "fanmeeting", "group": "scene",   "name_en": "fanmeeting", "synonyms": ["见面会", "fm", "fanmeet"] },
+    { "slug": "tour",       "group": "scene",   "name_en": "tour",       "synonyms": ["场贩", "巡演", "concert", "演唱会"] },
+    { "slug": "pob",        "group": "scene",   "name_en": "POB",        "synonyms": ["特典", "pre-order benefit", "预购特典", "預購"] },
+    { "slug": "lucky-draw", "group": "scene",   "name_en": "lucky-draw", "synonyms": ["抽奖", "ld", "lucky draw"] },
+    { "slug": "fukubukuro", "group": "scene",   "name_en": "fukubukuro", "synonyms": ["福袋", "lucky bag"] },
+
+    { "slug": "limited",    "group": "rarity",  "name_en": "limited",    "synonyms": ["限定", "limited edition", "le"] },
+    { "slug": "rare",       "group": "rarity",  "name_en": "rare",       "synonyms": ["稀有", "hiếm"] },
+    { "slug": "grail",      "group": "rarity",  "name_en": "grail",      "synonyms": ["圣杯", "wishlist top"] },
+    { "slug": "signed",     "group": "rarity",  "name_en": "signed",     "synonyms": ["签名", "亲签", "có chữ ký", "autograph"] },
+
+    { "slug": "ita",        "group": "culture", "name_en": "ita",        "synonyms": ["痛", "痛文化", "itasha"] },
+    { "slug": "deco",       "group": "culture", "name_en": "deco",       "synonyms": ["改造", "deco card", "diy"] },
+    { "slug": "sealed",     "group": "state",   "name_en": "sealed",     "synonyms": ["未拆", "全新未拆", "chưa khui"] }
+  ]
+}

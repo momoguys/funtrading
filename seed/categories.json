@@ -1,0 +1,60 @@
+{
+  "categories": [
+    { "slug": "cards", "parent": null, "sort_order": 1, "icon": "card", "name_en": "Cards", "name_zh": "卡片", "name_vi": "Card" },
+    { "slug": "photocards", "parent": "cards", "sort_order": 1, "name_en": "Photocards", "name_zh": "小卡", "name_vi": "Photocard" },
+    { "slug": "album-cards", "parent": "cards", "sort_order": 2, "name_en": "Album Cards", "name_zh": "专辑卡", "name_vi": "Card album" },
+    { "slug": "polaroids", "parent": "cards", "sort_order": 3, "name_en": "Polaroids", "name_zh": "拍立得", "name_vi": "Polaroid" },
+    { "slug": "trading-cards", "parent": "cards", "sort_order": 4, "name_en": "Trading Cards", "name_zh": "TCG收藏卡", "name_vi": "Trading card (TCG)" },
+    { "slug": "shikishi", "parent": "cards", "sort_order": 5, "name_en": "Shikishi", "name_zh": "色纸", "name_vi": "Shikishi" },
+
+    { "slug": "dolls-plush", "parent": null, "sort_order": 2, "icon": "plush", "name_en": "Dolls & Plush", "name_zh": "玩偶毛绒", "name_vi": "Doll & Gấu bông" },
+    { "slug": "cotton-dolls", "parent": "dolls-plush", "sort_order": 1, "name_en": "Cotton Dolls", "name_zh": "棉花娃", "name_vi": "Doll bông" },
+    { "slug": "plushies", "parent": "dolls-plush", "sort_order": 2, "name_en": "Plushies", "name_zh": "玩偶", "name_vi": "Thú nhồi bông" },
+    { "slug": "doll-accessories", "parent": "dolls-plush", "sort_order": 3, "name_en": "Doll Clothes & Accessories", "name_zh": "娃衣娃用品", "name_vi": "Quần áo & phụ kiện doll" },
+
+    { "slug": "badges-pins", "parent": null, "sort_order": 3, "icon": "badge", "name_en": "Badges & Pins", "name_zh": "徽章吧唧", "name_vi": "Badge & Pin" },
+    { "slug": "can-badges", "parent": "badges-pins", "sort_order": 1, "name_en": "Can Badges", "name_zh": "吧唧", "name_vi": "Can badge" },
+    { "slug": "enamel-pins", "parent": "badges-pins", "sort_order": 2, "name_en": "Enamel Pins", "name_zh": "金属徽章", "name_vi": "Pin men" },
+    { "slug": "glitter-badges", "parent": "badges-pins", "sort_order": 3, "name_en": "Glitter Badges", "name_zh": "流麻", "name_vi": "Badge nước kim tuyến" },
+
+    { "slug": "charms-keyrings", "parent": null, "sort_order": 4, "icon": "charm", "name_en": "Charms & Keyrings", "name_zh": "挂件", "name_vi": "Charm & Móc khóa" },
+    { "slug": "acrylic-charms", "parent": "charms-keyrings", "sort_order": 1, "name_en": "Acrylic Charms", "name_zh": "亚克力挂件", "name_vi": "Charm acrylic" },
+    { "slug": "metal-keyrings", "parent": "charms-keyrings", "sort_order": 2, "name_en": "Metal Keyrings", "name_zh": "金属钥匙扣", "name_vi": "Móc khóa kim loại" },
+    { "slug": "bag-charms", "parent": "charms-keyrings", "sort_order": 3, "name_en": "Bag Charms", "name_zh": "痛包挂饰", "name_vi": "Charm gắn túi" },
+
+    { "slug": "standees-figures", "parent": null, "sort_order": 5, "icon": "figure", "name_en": "Standees & Figures", "name_zh": "立牌手办", "name_vi": "Standee & Figure" },
+    { "slug": "acrylic-standees", "parent": "standees-figures", "sort_order": 1, "name_en": "Acrylic Standees", "name_zh": "亚克力立牌", "name_vi": "Standee acrylic" },
+    { "slug": "figures", "parent": "standees-figures", "sort_order": 2, "name_en": "Figures", "name_zh": "手办", "name_vi": "Figure / Mô hình" },
+    { "slug": "blindbox-arttoys", "parent": "standees-figures", "sort_order": 3, "name_en": "Blind Box & Art Toys", "name_zh": "盲盒潮玩", "name_vi": "Blind box & Art toy" },
+
+    { "slug": "fan-goods", "parent": null, "sort_order": 6, "icon": "lightstick", "name_en": "Fan Goods", "name_zh": "应援物", "name_vi": "Đồ cổ vũ" },
+    { "slug": "lightsticks", "parent": "fan-goods", "sort_order": 1, "name_en": "Lightsticks", "name_zh": "灯牌手灯", "name_vi": "Lightstick" },
+    { "slug": "slogans-banners", "parent": "fan-goods", "sort_order": 2, "name_en": "Slogans & Banners", "name_zh": "手幅", "name_vi": "Slogan & Banner" },
+    { "slug": "hand-fans", "parent": "fan-goods", "sort_order": 3, "name_en": "Hand Fans", "name_zh": "应援扇", "name_vi": "Quạt cổ vũ" },
+
+    { "slug": "apparel", "parent": null, "sort_order": 7, "icon": "apparel", "name_en": "Apparel", "name_zh": "服饰", "name_vi": "Trang phục" },
+    { "slug": "tees-hoodies", "parent": "apparel", "sort_order": 1, "name_en": "Tees & Hoodies", "name_zh": "T恤卫衣", "name_vi": "Áo thun & Hoodie" },
+    { "slug": "cosplay-costume", "parent": "apparel", "sort_order": 2, "name_en": "Cosplay & Costume", "name_zh": "cos服/痛衣", "name_vi": "Cosplay & Trang phục" },
+    { "slug": "headwear", "parent": "apparel", "sort_order": 3, "name_en": "Headwear", "name_zh": "帽子", "name_vi": "Mũ nón" },
+
+    { "slug": "jewelry", "parent": null, "sort_order": 8, "icon": "jewelry", "name_en": "Jewelry", "name_zh": "饰品", "name_vi": "Trang sức" },
+    { "slug": "necklaces", "parent": "jewelry", "sort_order": 1, "name_en": "Necklaces", "name_zh": "项链", "name_vi": "Dây chuyền" },
+    { "slug": "bracelets", "parent": "jewelry", "sort_order": 2, "name_en": "Bracelets", "name_zh": "手链", "name_vi": "Vòng tay" },
+    { "slug": "earrings", "parent": "jewelry", "sort_order": 3, "name_en": "Earrings & Ear Cuffs", "name_zh": "耳饰", "name_vi": "Bông tai & Ear cuff" },
+    { "slug": "rings", "parent": "jewelry", "sort_order": 4, "name_en": "Rings", "name_zh": "戒指", "name_vi": "Nhẫn" },
+
+    { "slug": "albums-print", "parent": null, "sort_order": 9, "icon": "album", "name_en": "Albums & Print", "name_zh": "专辑印刷品", "name_vi": "Album & Ấn phẩm" },
+    { "slug": "albums", "parent": "albums-print", "sort_order": 1, "name_en": "Albums", "name_zh": "专辑", "name_vi": "Album" },
+    { "slug": "photobooks", "parent": "albums-print", "sort_order": 2, "name_en": "Photobooks", "name_zh": "写真集", "name_vi": "Photobook" },
+    { "slug": "posters", "parent": "albums-print", "sort_order": 3, "name_en": "Posters", "name_zh": "海报", "name_vi": "Poster" },
+    { "slug": "postcards", "parent": "albums-print", "sort_order": 4, "name_en": "Postcards", "name_zh": "明信片", "name_vi": "Postcard" },
+    { "slug": "doujinshi", "parent": "albums-print", "sort_order": 5, "name_en": "Doujinshi", "name_zh": "同人志", "name_vi": "Doujinshi" },
+
+    { "slug": "bags-storage", "parent": null, "sort_order": 10, "icon": "bag", "name_en": "Bags & Storage", "name_zh": "痛包收纳", "name_vi": "Túi & Bảo quản" },
+    { "slug": "ita-bags", "parent": "bags-storage", "sort_order": 1, "name_en": "Ita Bags", "name_zh": "痛包", "name_vi": "Túi ita" },
+    { "slug": "toploaders-sleeves", "parent": "bags-storage", "sort_order": 2, "name_en": "Toploaders & Sleeves", "name_zh": "卡砖卡套", "name_vi": "Toploader & Sleeve" },
+    { "slug": "binders-display", "parent": "bags-storage", "sort_order": 3, "name_en": "Binders & Display", "name_zh": "收纳展示", "name_vi": "Binder & Trưng bày" },
+
+    { "slug": "other", "parent": null, "sort_order": 99, "icon": "other", "name_en": "Other", "name_zh": "其他", "name_vi": "Khác" }
+  ]
+}

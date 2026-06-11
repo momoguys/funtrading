@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+.codebuddy/
+.playwright-cli/
+.thumbnail
+.env
+*.tar.gz
+uploads/
+server/data.db
