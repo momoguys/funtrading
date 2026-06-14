@@ -24,17 +24,18 @@ app.use(helmet({
   contentSecurityPolicy: isProduction ? {
     directives: {
       defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      scriptSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", "data:", "https:"],
       connectSrc: ["'self'"],
-      fontSrc: ["'self'"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com"],
       objectSrc: ["'none'"],
       mediaSrc: ["'self'"],
       frameSrc: ["'none'"],
     },
-  } : false, // Disable CSP in development for easier debugging
+  } : false,
   crossOriginResourcePolicy: { policy: "cross-origin" },
+  hsts: isProduction ? { maxAge: 15552000, includeSubDomains: false } : false,
 }));
 
 // Cookie parser (needed for req.cookies)
@@ -43,27 +44,33 @@ app.use(cookieParser());
 // CORS: restrict in production
 const corsOriginsRaw = (process.env.CORS_ORIGINS || '').trim();
 const allowedOrigins = IS_PRODUCTION
-  ? (corsOriginsRaw === '*' || !corsOriginsRaw) ? '*' : corsOriginsRaw.split(',').map(s => s.trim())
+  ? (corsOriginsRaw === '*' || !corsOriginsRaw)
+    ? (() => { console.warn('[Security] Wildcard CORS blocked in production. Set CORS_ORIGINS to specific domain(s).'); return false; })()
+    : corsOriginsRaw.split(',').map(s => s.trim())
   : true;
-app.use(cors({ origin: allowedOrigins }));
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 
 // Body parser with size limit
 app.use(express.json({ limit: '1mb' }));
 
 // ── Rate Limiting ──
-// Global rate limiter
+// Global rate limiter — skip for local dev / localhost
 const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
+  windowMs: 15 * 60 * 1000,
   max: 200,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
+  skip: (req) => {
+    const ip = req.ip || req.socket?.remoteAddress || '';
+    return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  },
 });
 app.use('/api', globalLimiter);
 
 // Strict rate limiter for auth endpoints
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
+  windowMs: 15 * 60 * 1000,
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
@@ -91,7 +98,6 @@ if (fs.existsSync(origUploads)) {
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir));
-  // Admin page
   app.get('/admin', (req, res) => {
     const adminHtml = path.join(distDir, 'admin.html');
     if (fs.existsSync(adminHtml)) {
@@ -100,7 +106,6 @@ if (fs.existsSync(distDir)) {
       res.status(404).send('Admin page not built');
     }
   });
-  // SPA fallback: send index.html for non-API routes
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
     if (req.path === '/admin') return next();
@@ -116,12 +121,17 @@ const storage = multer.diskStorage({
     cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
   },
 });
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tiff']);
 const upload = multer({
   storage,
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (!file.mimetype.startsWith('image/')) {
-      return cb(new Error('Only image files are allowed'), false);
+      return cb(new Error('Only image files (jpg, jpeg, png, webp, gif) are allowed'), false);
+    }
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!ALLOWED_IMAGE_EXTS.has(ext)) {
+      return cb(new Error('Invalid file extension. Allowed: ' + Array.from(ALLOWED_IMAGE_EXTS).join(', ')), false);
     }
     cb(null, true);
   },
@@ -129,26 +139,20 @@ const upload = multer({
 
 // Image normalization: resize + compress uploaded images
 async function normalizeImage(filePath, maxDim = 1200, quality = 80) {
-  try {
-    const metadata = await sharp(filePath).metadata();
-    const needsResize = metadata.width > maxDim || metadata.height > maxDim;
-    const pipeline = sharp(filePath);
-    if (needsResize) {
-      pipeline.resize(maxDim, maxDim, { fit: 'inside', withoutEnlargement: true });
-    }
-    const tmpPath = filePath + '.tmp';
-    await pipeline.jpeg({ quality, progressive: true }).toFile(tmpPath);
-    // Only replace if the result is actually smaller
-    const origSize = fs.statSync(filePath).size;
-    const newSize = fs.statSync(tmpPath).size;
-    if (newSize < origSize) {
-      fs.renameSync(tmpPath, filePath);
-    } else {
-      fs.unlinkSync(tmpPath);
-    }
-  } catch (e) {
-    // Non-image file or processing error — keep original
-    console.error('Image normalize error:', e.message);
+  const metadata = await sharp(filePath).metadata();
+  const needsResize = metadata.width > maxDim || metadata.height > maxDim;
+  const pipeline = sharp(filePath);
+  if (needsResize) {
+    pipeline.resize(maxDim, maxDim, { fit: 'inside', withoutEnlargement: true });
+  }
+  const tmpPath = filePath + '.tmp';
+  await pipeline.jpeg({ quality, progressive: true }).toFile(tmpPath);
+  const origSize = fs.statSync(filePath).size;
+  const newSize = fs.statSync(tmpPath).size;
+  if (newSize < origSize) {
+    fs.renameSync(tmpPath, filePath);
+  } else {
+    fs.unlinkSync(tmpPath);
   }
 }
 
@@ -171,19 +175,17 @@ app.post('/api/auth/register', (req, res) => {
       'INSERT INTO users (email, username, password_hash, region, color, created_at, name_updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [email, username, hash, region || '', color, now, now]
     );
-    // Generate UID based on the newly created id
     const uid = `UID${String(id).padStart(6, '0')}`;
     runAndSave('UPDATE users SET uid = ? WHERE id = ?', [uid, id]);
     const user = getOne('SELECT * FROM users WHERE id = ?', [id]);
     const token = generateToken(user.id);
     const u = formatUser(user);
     
-    // Set httpOnly cookie
     res.cookie('ft_token', token, {
       httpOnly: true,
       secure: IS_PRODUCTION,
       sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+      maxAge: 7 * 24 * 60 * 60 * 1000
     });
     
     res.json({ user: u });
@@ -202,12 +204,11 @@ app.post('/api/auth/login', (req, res) => {
     }
     const token = generateToken(user.id);
     
-    // Set httpOnly cookie
     res.cookie('ft_token', token, {
       httpOnly: true,
       secure: IS_PRODUCTION,
       sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+      maxAge: 7 * 24 * 60 * 60 * 1000
     });
     
     res.json({ user: formatUser(user) });
@@ -242,7 +243,6 @@ app.put('/api/auth/profile', authMiddleware, (req, res) => {
     const currentUser = getOne('SELECT username, name_updated_at FROM users WHERE id = ?', [req.userId]);
     if (!currentUser) return res.status(404).json({ error: 'User not found' });
 
-    // Check nickname change cooldown (30 days)
     if (name && name !== currentUser.username) {
       const lastUpdate = currentUser.name_updated_at ? new Date(currentUser.name_updated_at) : null;
       const now = new Date();
@@ -292,7 +292,6 @@ app.get('/api/items', (req, res) => {
       WHERE 1=1
     `;
     const params = [];
-    // Default: only show active items for public browse
     if (status) {
       query += ' AND i.status = ?'; params.push(status);
     } else if (!seller_id) {
@@ -303,18 +302,15 @@ app.get('/api/items', (req, res) => {
     if (ip) { query += ' AND i.ip_slug = ?'; params.push(ip); }
     if (search) {
       const s = `%${search}%`;
-      // Search: title + series + PID + description + type + character_name + tags + condition
-      // Also search categories, IPs, characters, tag synonyms, IP/character aliases
       query += ` AND (
         i.title LIKE ? OR i.series LIKE ? OR i.pid LIKE ? OR i.description LIKE ?
-        OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i.condition LIKE ?
+        OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i."condition" LIKE ?
         OR i.category_slug IN (SELECT slug FROM categories WHERE name_en LIKE ? OR name_zh LIKE ? OR name_vi LIKE ?)
         OR i.ip_slug IN (SELECT slug FROM ips WHERE name_en LIKE ? OR name_zh LIKE ? OR name_vi LIKE ?)
         OR i.ip_slug IN (SELECT ip_slug FROM characters WHERE name_en LIKE ? OR name_zh LIKE ? OR name_vi LIKE ?)
       )`;
       params.push(s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s);
 
-      // Also search via tag synonyms
       const matchingTags = getAll(
         "SELECT DISTINCT slug FROM canonical_tags WHERE name_en LIKE ? OR synonyms LIKE ?",
         [s, s]
@@ -325,14 +321,12 @@ app.get('/api/items', (req, res) => {
         matchingTags.forEach(t => params.push(`%${t.slug}%`));
       }
 
-      // Also search IP aliases (stored as JSON)
       const allIps = getAll("SELECT slug, aliases FROM ips WHERE aliases LIKE ?", [s]);
       if (allIps.length > 0) {
         const ipOrs = allIps.map(() => 'i.ip_slug = ?').join(' OR ');
         query += ` OR (${ipOrs})`;
         allIps.forEach(ip => params.push(ip.slug));
       }
-      // Also search character aliases
       const allChars = getAll("SELECT ip_slug, slug FROM characters WHERE aliases LIKE ? OR name_en LIKE ? OR name_zh LIKE ? OR name_vi LIKE ?", [s, s, s, s]);
       if (allChars.length > 0) {
         const charOrs = allChars.map(() => '(i.ip_slug = ? AND i.character_slug = ?)').join(' OR ');
@@ -385,38 +379,129 @@ app.get('/api/items/:id', (req, res) => {
   }
 });
 
-app.post('/api/items', authMiddleware, (req, res) => {
+app.post('/api/items', authMiddleware, async (req, res) => {
   try {
+    const body = req.body;
     const { type, series, character, title, desc, tags, condition, price, currency, priceValue, delivery, quantity, gradient,
-            categorySlug, ipSlug, characterSlug, officiality, conditionKey, tagSlugs } = req.body;
-    if (!type || !title || !price) return res.status(400).json({ error: 'Missing required fields' });
+            categorySlug, ipSlug, characterSlug, officiality, conditionKey, tagSlugs,
+            batch, mode, comboItems } = body;
 
-    // Check daily post limit
+    // Detect mode: 'combo' = multi-product combo, 'batch' = multi-item batch, 'single' = default
+    const effectiveMode = mode || (batch && Array.isArray(batch) ? 'batch' : 'single');
+
+    // ── COMBO mode: multiple products sold as one listing ──
+    if (effectiveMode === 'combo') {
+      if (!type || !title || !price || !comboItems || !Array.isArray(comboItems) || comboItems.length === 0) {
+        return res.status(400).json({ error: 'Missing required fields for combo (type, title, price, comboItems)' });
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const usage = getOrCreateDailyUsage(req.userId);
+      if ((usage.post_count || 0) >= 10) {
+        return res.status(400).json({ error: 'Daily post limit reached (10/day)', limitReached: true });
+      }
+      const groupId = `GRP${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 10).toUpperCase()}${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+      const db = await getDb();
+      try {
+        db.exec('BEGIN');
+        const now = new Date().toISOString();
+        const expiry = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+
+        const createdItems = [];
+        for (let idx = 0; idx < comboItems.length; idx++) {
+          const ci = comboItems[idx];
+          const itemTitle = idx === 0 ? title : (ci.name || `Item ${idx + 1}`);
+          const itemPrice = idx === 0 ? price : (ci.price || price);
+          const itemPriceValue = idx === 0 ? (priceValue || 0) : (ci.priceValue || 0);
+          const itemCurrency = idx === 0 ? (currency || '₫') : (ci.currency || currency || '₫');
+          const h = 180 + Math.floor(Math.random() * 120);
+          const id = runInsert(
+            `INSERT INTO items (seller_id, type, series, character_name, title, description, tags, "condition", price, currency, price_value, delivery, quantity, gradient, height, created_at, last_modified_at, expires_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs, city, address, pay_method, group_id, combo_flag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [req.userId, type, series || '', ci.characterName || character || '', itemTitle, (idx === 0 ? (desc || '') : (ci.desc || '')), JSON.stringify(tags || []), ci.condition || condition || '', itemPrice, itemCurrency, itemPriceValue, delivery || '', ci.quantity || 1, JSON.stringify(gradient || ['#333','#555']), h, now, now, expiry,
+             categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', ci.conditionKey || conditionKey || '', JSON.stringify(tagSlugs || []), body.city || '', body.address || '', body.payMethod || '', groupId, 1]
+          );
+          const pid = `PID${String(id).padStart(6, '0')}`;
+          runAndSave('UPDATE items SET pid = ? WHERE id = ?', [pid, id]);
+          createdItems.push(id);
+        }
+        db.exec('COMMIT');
+        runAndSave('UPDATE daily_usage SET post_count = post_count + 1 WHERE user_id = ? AND usage_date = ?', [req.userId, today]);
+        const items = createdItems.map(id => formatItem(getOne('SELECT * FROM items WHERE id = ?', [id])));
+        return res.status(201).json({ items, groupId, mode: 'combo' });
+      } catch (comboErr) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw comboErr;
+      }
+    }
+
+    // ── BATCH mode ──
+    if (effectiveMode === 'batch' && batch && Array.isArray(batch) && batch.length > 1) {
+      const today = new Date().toISOString().slice(0, 10);
+      const usage = getOrCreateDailyUsage(req.userId);
+      const remaining = 10 - (usage.post_count || 0);
+      if (remaining <= 0) {
+        return res.status(400).json({ error: 'Daily post limit reached (10/day)', limitReached: true });
+      }
+      const toCreate = batch.slice(0, Math.min(batch.length, remaining));
+      const groupId = `GRP${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 10).toUpperCase()}${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+      const db = await getDb();
+      try {
+        db.exec('BEGIN');
+        const now = new Date().toISOString();
+        const expiry = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+
+        const createdItems = [];
+        for (const v of toCreate) {
+          if (!v || v.price == null) continue;
+          const h = 180 + Math.floor(Math.random() * 120);
+          const vTags = v.tags || tags || [];
+          const vCond = v.condition || condition || '';
+          const vCondKey = v.conditionKey || conditionKey || '';
+          const vPrice = v.price || price || '';
+          const vCurrency = v.currency || currency || '₫';
+          const vPriceValue = v.priceValue !== undefined ? v.priceValue : (priceValue || 0);
+          const vQty = v.quantity || 1;
+          const id = runInsert(
+            `INSERT INTO items (seller_id, type, series, character_name, title, description, tags, "condition", price, currency, price_value, delivery, quantity, gradient, height, created_at, last_modified_at, expires_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs, city, address, pay_method, group_id, combo_flag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [req.userId, type, series || '', v.characterName || character || '', v.name || title, v.desc || desc || '', JSON.stringify(vTags), vCond, vPrice, vCurrency, vPriceValue, delivery || '', vQty, JSON.stringify(gradient || ['#333','#555']), h, now, now, expiry,
+             categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', vCondKey, JSON.stringify(tagSlugs || []), body.city || '', body.address || '', body.payMethod || '', groupId, 0]
+          );
+          const pid = `PID${String(id).padStart(6, '0')}`;
+          runAndSave('UPDATE items SET pid = ? WHERE id = ?', [pid, id]);
+          createdItems.push(id);
+        }
+        db.exec('COMMIT');
+        runAndSave('UPDATE daily_usage SET post_count = post_count + ? WHERE user_id = ? AND usage_date = ?', [createdItems.length, req.userId, today]);
+        const items = createdItems.map(id => formatItem(getOne('SELECT * FROM items WHERE id = ?', [id])));
+        return res.status(201).json({ items, groupId, batch: true });
+      } catch (batchErr) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw batchErr;
+      }
+    }
+
+    // ── SINGLE item mode ──
+    if (!type || !title || !price) return res.status(400).json({ error: 'Missing required fields' });
     const today = new Date().toISOString().slice(0, 10);
     const usage = getOrCreateDailyUsage(req.userId);
     if ((usage.post_count || 0) >= 10) {
       return res.status(400).json({ error: 'Daily post limit reached (10/day)', limitReached: true });
     }
-
     const now = new Date().toISOString();
     const h = 180 + Math.floor(Math.random() * 120);
-    // Generate PID: use the upcoming id (we'll get it after insert)
+    const expiry = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    const insertValues = [req.userId, type, series || '', character || '', title, desc || '', JSON.stringify(tags || []), condition || '', price, currency || '₫', priceValue || 0, delivery || '', quantity || 1, JSON.stringify(gradient || ['#333','#555']), h, now, now, expiry,
+       categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', conditionKey || '', JSON.stringify(tagSlugs || []), body.city || '', body.address || '', body.payMethod || '', '', 0];
     const id = runInsert(
-      'INSERT INTO items (seller_id, type, series, character_name, title, description, tags, condition, price, currency, price_value, delivery, quantity, gradient, height, created_at, last_modified_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [req.userId, type, series || '', character || '', title, desc || '', JSON.stringify(tags || []), condition || '', price, currency || '₫', priceValue || 0, delivery || '', quantity || 1, JSON.stringify(gradient || ['#333', '#555']), h, now, now,
-       categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', conditionKey || '', JSON.stringify(tagSlugs || [])]
+      `INSERT INTO items (seller_id, type, series, character_name, title, description, tags, "condition", price, currency, price_value, delivery, quantity, gradient, height, created_at, last_modified_at, expires_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs, city, address, pay_method, group_id, combo_flag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      insertValues
     );
-    // Set PID based on the newly created id
     const pid = `PID${String(id).padStart(6, '0')}`;
     runAndSave('UPDATE items SET pid = ? WHERE id = ?', [pid, id]);
-
-    // Increment daily post count
     runAndSave('UPDATE daily_usage SET post_count = post_count + 1 WHERE user_id = ? AND usage_date = ?', [req.userId, today]);
-
     const item = getOne('SELECT * FROM items WHERE id = ?', [id]);
     res.status(201).json({ item: formatItem(item) });
   } catch (e) {
-    console.error('Create item error:', e.message);
+    console.error('Create item error:', e.stack || e.message);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -426,7 +511,6 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
     const item = getOne('SELECT * FROM items WHERE id = ? AND seller_id = ?', [req.params.id, req.userId]);
     if (!item) return res.status(403).json({ error: 'Not your item' });
 
-    // Cannot edit delisted items
     if (item.status === 'delisted') {
       return res.status(400).json({ error: 'Cannot edit a delisted item' });
     }
@@ -435,7 +519,6 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
             categorySlug, ipSlug, characterSlug, officiality, conditionKey, tagSlugs } = req.body;
     const now = new Date().toISOString();
 
-    // Track all changes in edit_history
     const trackChange = (fieldName, oldVal, newVal) => {
       if (oldVal !== newVal && newVal !== undefined && newVal !== null && newVal !== '') {
         runAndSave(
@@ -448,7 +531,6 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
     const newPrice = price || item.price;
     const newPriceValue = priceValue !== undefined ? priceValue : item.price_value;
 
-    // Track price change in both price_history and edit_history
     const priceChanged = newPrice !== item.price || newPriceValue !== item.price_value;
     if (priceChanged) {
       runAndSave(
@@ -458,34 +540,29 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
       trackChange('price', item.price, newPrice);
     }
 
-    // Track description change
     const descChanged = desc !== undefined && desc !== item.description;
     if (descChanged) {
       trackChange('description', item.description, desc);
     }
 
-    // Update last_modified_at if price or description changed
     if (priceChanged || descChanged) {
       runAndSave('UPDATE items SET last_modified_at = ? WHERE id = ?', [now, req.params.id]);
     }
 
-    // Track title change
     if (title !== undefined && title !== item.title) {
       trackChange('title', item.title, title);
     }
 
-    // Track type change
     if (type !== undefined && type !== item.type) {
       trackChange('type', item.type, type);
     }
 
-    // Track condition change
     if (condition !== undefined && condition !== item.condition) {
       trackChange('condition', item.condition, condition);
     }
 
     runAndSave(
-      'UPDATE items SET type=?, series=?, character_name=?, title=?, description=?, tags=?, condition=?, price=?, currency=?, price_value=?, delivery=?, quantity=?, gradient=?, category_slug=?, ip_slug=?, character_slug=?, officiality=?, condition_key=?, tag_slugs=? WHERE id=?',
+      'UPDATE items SET type=?, series=?, character_name=?, title=?, description=?, tags=?, "condition"=?, price=?, currency=?, price_value=?, delivery=?, quantity=?, gradient=?, category_slug=?, ip_slug=?, character_slug=?, officiality=?, condition_key=?, tag_slugs=? WHERE id=?',
       [type || item.type, series || item.series, character || item.character_name,
        title || item.title, desc !== undefined ? desc : item.description, tags ? JSON.stringify(tags) : item.tags,
        condition || item.condition, newPrice, currency || item.currency,
@@ -529,7 +606,6 @@ app.patch('/api/items/:id/status', authMiddleware, (req, res) => {
     const item = getOne('SELECT * FROM items WHERE id = ? AND seller_id = ?', [req.params.id, req.userId]);
     if (!item) return res.status(403).json({ error: 'Not your item' });
 
-    // Cannot change status from delisted back to anything
     if (item.status === 'delisted' && status !== 'delisted') {
       return res.status(400).json({ error: 'Cannot restore a delisted item' });
     }
@@ -642,7 +718,6 @@ app.post('/api/reviews', authMiddleware, (req, res) => {
       [sellerId, req.userId, reviewer.username, rating, comment || '', now]
     );
 
-    // Update seller rating
     const stats = getOne('SELECT AVG(rating) as avg, COUNT(*) as count FROM reviews WHERE seller_id = ?', [sellerId]);
     runAndSave('UPDATE users SET rating = ?, review_count = ? WHERE id = ?', [
       Math.round(stats.avg * 10) / 10, stats.count, sellerId
@@ -698,13 +773,16 @@ function formatItem(row) {
     delistAt: row.delist_at || '',
     createdAt: row.created_at,
     lastModifiedAt: row.last_modified_at || '',
-    // New data-driven fields
     categorySlug: row.category_slug || '',
     ipSlug: row.ip_slug || '',
     characterSlug: row.character_slug || '',
     officiality: row.officiality || 'official',
     conditionKey: row.condition_key || '',
     tagSlugs: JSON.parse(row.tag_slugs || '[]'),
+    city: row.city || '',
+    address: row.address || '',
+    payMethod: row.pay_method || '',
+    groupId: row.group_id || '',
     seller: {
       id: row.seller_id,
       uid: row.seller_uid || '',
@@ -865,10 +943,331 @@ app.get('/api/daily/usage', authMiddleware, (req, res) => {
   }
 });
 
+// ── Commento-style item comments ──
+app.get('/api/items/:id/comments', (req, res) => {
+  try {
+    const comments = getAll(
+      `SELECT c.id, c.content, c.created_at, c.user_id, c.parent_id,
+              u.username as user_name, u.avatar as user_avatar, u.color as user_color
+       FROM item_comments c
+       JOIN users u ON c.user_id = u.id
+       WHERE c.item_id = ?
+       ORDER BY c.created_at ASC`,
+      [req.params.id]
+    );
+    res.json({ comments: comments || [] });
+  } catch (e) {
+    console.error('Get comments error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.post('/api/items/:id/comments', authMiddleware, (req, res) => {
+  try {
+    const { content, parentId } = req.body;
+    const text = (content || '').trim();
+    const maxLen = parentId ? 100 : 500;
+    if (!text || text.length > maxLen) {
+      return res.status(400).json({ error: text ? `Comment too long (max ${maxLen} chars)` : 'Content required' });
+    }
+
+    const item = getOne('SELECT id, seller_id, title FROM items WHERE id = ?', [req.params.id]);
+    if (!item) return res.status(404).json({ error: 'Item not found' });
+
+    const now = new Date().toISOString();
+    const commentId = runInsert(
+      'INSERT INTO item_comments (item_id, user_id, parent_id, content, created_at) VALUES (?,?,?,?,?)',
+      [req.params.id, req.userId, parentId || null, text, now]
+    );
+
+    const commenter = getOne('SELECT username FROM users WHERE id = ?', [req.userId]);
+    if (item.seller_id !== req.userId) {
+      runAndSave(
+        `INSERT INTO notifications (user_id, type, message, related_item_id, related_user_id, comment_id, created_at) VALUES (?,?,?,?,?,?,?)`,
+        [item.seller_id, 'comment', `${commenter?.username || 'Someone'} commented on "${item.title}"`, item.id, req.userId, commentId, now]
+      );
+    }
+    if (parentId) {
+      const parent = getOne('SELECT user_id FROM item_comments WHERE id = ?', [parentId]);
+      if (parent && parent.user_id !== req.userId && parent.user_id !== item.seller_id) {
+        runAndSave(
+          `INSERT INTO notifications (user_id, type, message, related_item_id, related_user_id, comment_id, created_at) VALUES (?,?,?,?,?,?,?)`,
+          [parent.user_id, 'reply', `${commenter?.username || 'Someone'} replied to your comment`, item.id, req.userId, commentId, now]
+        );
+      }
+    }
+
+    res.json({ id: commentId, parent_id: parentId || null, created_at: now });
+  } catch (e) {
+    console.error('Add comment error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.delete('/api/comments/:id', authMiddleware, (req, res) => {
+  try {
+    const comment = getOne(
+      `SELECT c.id, c.user_id, c.item_id, i.seller_id
+       FROM item_comments c JOIN items i ON c.item_id = i.id WHERE c.id = ?`,
+      [req.params.id]
+    );
+    if (!comment) return res.status(404).json({ error: 'Comment not found' });
+
+    if (comment.user_id !== req.userId && comment.seller_id !== req.userId) {
+      return res.status(403).json({ error: 'Not authorized' });
+    }
+
+    runAndSave('DELETE FROM item_comments WHERE id = ?', [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('Delete comment error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ─── P2P CHAT ROUTES ───────────────────────────────────────────────────────
+
+app.post('/api/messages', authMiddleware, (req, res) => {
+  try {
+    const { to, content } = req.body;
+    const text = String(content || '').trim().slice(0, 500);
+    if (!to || !text) return res.status(400).json({ error: 'Invalid request' });
+
+    const now = new Date().toISOString();
+    const id = runInsert(
+      'INSERT INTO messages (sender_id, receiver_id, content, created_at) VALUES (?,?,?,?)',
+      [req.userId, to, text, now]
+    );
+    res.json({ id, content: text, from: req.userId, to, created_at: now });
+  } catch (e) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/messages/unread', authMiddleware, (req, res) => {
+  try {
+    const row = getOne(
+      `SELECT COUNT(*) as cnt FROM messages
+       WHERE receiver_id = ? AND created_at > COALESCE(
+         (SELECT created_at FROM messages WHERE sender_id = ? ORDER BY created_at DESC LIMIT 1),
+         '1970-01-01'
+       )`,
+      [req.userId, req.userId]
+    );
+    res.json({ count: row?.cnt || 0 });
+  } catch (e) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/users/uid/:uid', authMiddleware, (req, res) => {
+  try {
+    const user = getOne('SELECT id, username, avatar, color FROM users WHERE uid = ?', [req.params.uid]);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ user: { id: user.id, name: user.username, avatar: user.avatar, color: user.color } });
+  } catch (e) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Get conversation list for current user
+app.get('/api/chat/conversations', authMiddleware, (req, res) => {
+  try {
+    const convs = getAll(
+      `SELECT DISTINCT
+         CASE WHEN m.sender_id = ? THEN m.receiver_id ELSE m.sender_id END as peer_id,
+         u.username as peer_name, u.avatar as peer_avatar, u.color as peer_color,
+         (SELECT m2.content FROM messages m2
+          WHERE (m2.sender_id = m.sender_id AND m2.receiver_id = m.receiver_id)
+             OR (m2.sender_id = m.receiver_id AND m2.receiver_id = m.sender_id)
+          ORDER BY m2.created_at DESC LIMIT 1) as last_msg,
+         (SELECT m2.created_at FROM messages m2
+          WHERE (m2.sender_id = m.sender_id AND m2.receiver_id = m.receiver_id)
+             OR (m2.sender_id = m.receiver_id AND m2.receiver_id = m.sender_id)
+          ORDER BY m2.created_at DESC LIMIT 1) as last_time,
+         (SELECT COUNT(*) FROM messages m3
+          WHERE m3.receiver_id = ? AND m3.is_read = 0 AND m3.sender_id = CASE WHEN m.sender_id = ? THEN m.receiver_id ELSE m.sender_id END
+         ) as unread
+       FROM messages m JOIN users u ON u.id = CASE WHEN m.sender_id = ? THEN m.receiver_id ELSE m.sender_id END
+       WHERE m.sender_id = ? OR m.receiver_id = ?
+       ORDER BY last_time DESC LIMIT 30`,
+      [req.userId, req.userId, req.userId, req.userId, req.userId]
+    );
+    res.json({ conversations: convs || [] });
+  } catch (e) {
+    console.error('Conversations error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.patch('/api/chat/:peerId/read', authMiddleware, (req, res) => {
+  try {
+    const peerId = parseInt(req.params.peerId);
+    if (isNaN(peerId)) return res.status(400).json({ error: 'Invalid peer ID' });
+    runAndSave(
+      'UPDATE messages SET is_read = 1 WHERE receiver_id = ? AND sender_id = ? AND is_read = 0',
+      [req.userId, peerId]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/chat/:peerId', authMiddleware, (req, res) => {
+  try {
+    const peerId = parseInt(req.params.peerId);
+    if (isNaN(peerId)) return res.status(400).json({ error: 'Invalid peer ID' });
+    const msgs = getAll(
+      `SELECT m.*, s.username as sender_name, s.avatar as sender_avatar, s.color as sender_color
+       FROM messages m JOIN users s ON m.sender_id = s.id
+       WHERE (m.sender_id = ? AND m.receiver_id = ?) OR (m.sender_id = ? AND m.receiver_id = ?)
+       ORDER BY m.created_at ASC LIMIT 200`,
+      [req.userId, peerId, peerId, req.userId]
+    );
+    res.json({ messages: msgs || [] });
+  } catch (e) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ─── GLOBAL ERROR HANDLER ──────────────────────────────────────────────────
+app.use((err, req, res, next) => {
+  console.error('[GlobalError]', err.message || err);
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: `Upload error: ${err.message}` });
+  }
+  res.status(500).json({ error: 'Internal server error' });
+});
+
+// ─── GRACEFUL SHUTDOWN ─────────────────────────────────────────────────────
+let server = null;
+
+function shutdown(signal) {
+  console.log(`[${signal}] Shutting down gracefully...`);
+  if (server) {
+    server.close(() => {
+      console.log('HTTP server closed');
+      const { flushDb } = require('./db');
+      flushDb();
+      console.log('Database saved. Exiting.');
+      process.exit(0);
+    });
+    setTimeout(() => {
+      console.error('Forced shutdown after timeout');
+      process.exit(1);
+    }, 10000);
+  } else {
+    const { flushDb } = require('./db');
+    flushDb();
+    process.exit(0);
+  }
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+process.on('uncaughtException', (err) => {
+  console.error('[UncaughtException]', err.message, err.stack);
+  const { flushDb } = require('./db');
+  flushDb();
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[UnhandledRejection]', reason);
+});
+
 // Initialize DB and start server
 getDb().then(() => {
-  app.listen(PORT, () => {
-    console.log(`FunTrading server running on http://localhost:${PORT}`);
+  server = app.listen(PORT, () => {
+    console.log(`FunOshi server running on http://localhost:${PORT}`);
+  });
+
+  // Auto-clean old chat messages (30 days)
+  const cleanMessages = () => {
+    try {
+      const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      runAndSave('DELETE FROM messages WHERE created_at < ?', [cutoff]);
+    } catch {}
+  };
+  cleanMessages();
+  setInterval(cleanMessages, 60 * 60 * 1000);
+
+  // ── WebSocket server for P2P chat ──
+  const { WebSocketServer } = require('ws');
+  const wss = new WebSocketServer({ server, path: '/ws' });
+  const clients = new Map();
+
+  function getCookieFromHeader(header, name) {
+    if (!header) return null;
+    const match = header.split(';').map(c => c.trim()).find(c => c.startsWith(name + '='));
+    return match ? match.slice(name.length + 1) : null;
+  }
+
+  wss.on('connection', (ws, req) => {
+    let userId = null;
+
+    try {
+      const token = getCookieFromHeader(req.headers.cookie, 'ft_token');
+      if (token) {
+        const jwt = require('jsonwebtoken');
+        const JWT_SECRET = process.env.JWT_SECRET || 'funoshi_secret_key_2024';
+        const payload = jwt.verify(token, JWT_SECRET);
+        userId = payload.userId;
+        clients.set(userId, ws);
+        ws.send(JSON.stringify({ type: 'auth_ok', userId }));
+      }
+    } catch { }
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg.type === 'auth') {
+          try {
+            const jwt = require('jsonwebtoken');
+            const JWT_SECRET = process.env.JWT_SECRET || 'funoshi_secret_key_2024';
+            const payload = jwt.verify(msg.token, JWT_SECRET);
+            userId = payload.userId;
+            clients.set(userId, ws);
+            ws.send(JSON.stringify({ type: 'auth_ok', userId }));
+          } catch { ws.send(JSON.stringify({ type: 'auth_err', error: 'Invalid token' })); }
+          return;
+        }
+        if (!userId) { ws.send(JSON.stringify({ type: 'err', error: 'Not authenticated' })); return; }
+        if (msg.type === 'msg') {
+          const { to, content } = msg;
+          if (!to || !content) return;
+          const text = String(content).trim().slice(0, 500);
+          if (!text) return;
+          const now = new Date().toISOString();
+          const insertId = runInsert(
+            'INSERT INTO messages (sender_id, receiver_id, content, created_at) VALUES (?,?,?,?)',
+            [userId, to, text, now]
+          );
+          const sender = getOne('SELECT username, avatar, color FROM users WHERE id = ?', [userId]);
+          const outMsg = {
+            type: 'msg',
+            id: insertId,
+            from: userId,
+            fromName: sender?.username || '?',
+            fromAvatar: sender?.avatar || '',
+            fromColor: sender?.color || '#555',
+            content: text,
+            createdAt: now,
+          };
+          const peerWs = clients.get(to);
+          if (peerWs && peerWs.readyState === 1) {
+            peerWs.send(JSON.stringify(outMsg));
+          }
+          ws.send(JSON.stringify(outMsg));
+        }
+      } catch {}
+    });
+
+    ws.on('close', () => {
+      if (userId) clients.delete(userId);
+    });
   });
 }).catch((err) => {
   console.error('Failed to initialize database:', err);

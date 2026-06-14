@@ -17,12 +17,44 @@ const SEED_TAGS = loadSeed('tags.json');
 const SEED_IPS = loadSeed('ips.json');
 
 let db = null;
+let saveTimer = null;
+let savePending = false;
 
+// Debounced async save — avoids blocking event loop on every write
 function saveDb() {
-  if (db) {
+  if (!db) return;
+  savePending = true;
+  if (saveTimer) return; // already scheduled
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    savePending = false;
+    try {
+      const data = db.export();
+      fs.writeFile(DB_PATH, Buffer.from(data), (err) => {
+        if (err) console.error('[DB] Async write failed:', err.message);
+      });
+    } catch (e) {
+      console.error('[DB] Export/save failed:', e.message);
+    }
+  }, 50); // Debounce 50ms — batches rapid writes
+}
+
+// Force synchronous save (for shutdown, init)
+function saveDbSync() {
+  if (!db) return;
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; savePending = false; }
+  try {
     const data = db.export();
     fs.writeFileSync(DB_PATH, Buffer.from(data));
+  } catch (e) {
+    console.error('[DB] Sync write failed:', e.message);
   }
+}
+
+// Flush pending save before important operations
+function flushDb() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  if (savePending) { saveDbSync(); savePending = false; }
 }
 
 async function getDb() {
@@ -37,6 +69,9 @@ async function getDb() {
   }
 
   db.run('PRAGMA foreign_keys = ON');
+  db.run('PRAGMA journal_mode = WAL');     // Write-Ahead Logging — better concurrency
+  db.run('PRAGMA synchronous = NORMAL');   // Safer than OFF, faster than FULL
+  db.run('PRAGMA busy_timeout = 3000');    // Wait up to 3s on lock
 
   // Create tables
   db.run(`CREATE TABLE IF NOT EXISTS users (
@@ -135,6 +170,11 @@ async function getDb() {
     db.run("ALTER TABLE items ADD COLUMN delist_at TEXT DEFAULT ''");
   } catch (e) { /* column exists */ }
 
+  // Migration: add group_id column for batch-created items
+  try {
+    db.run("ALTER TABLE items ADD COLUMN group_id TEXT DEFAULT ''");
+  } catch (e) { /* column exists */ }
+
   // Edit history table (tracks all field changes, not just price)
   db.run(`CREATE TABLE IF NOT EXISTS edit_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -167,6 +207,48 @@ async function getDb() {
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE
   )`);
+
+  // ── Commento-style item comments ──
+  db.run(`CREATE TABLE IF NOT EXISTS item_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    parent_id INTEGER DEFAULT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT DEFAULT '',
+    FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (parent_id) REFERENCES item_comments(id) ON DELETE CASCADE
+  )`);
+  try { db.run('ALTER TABLE item_comments ADD COLUMN parent_id INTEGER DEFAULT NULL'); } catch (e) { /* exists */ }
+
+  // ── P2P Chat messages ──
+  db.run(`CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id INTEGER NOT NULL,
+    receiver_id INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    is_read INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT '',
+    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE
+  )`);
+  try { db.run('ALTER TABLE messages ADD COLUMN is_read INTEGER DEFAULT 0'); } catch (e) { /* exists */ }
+
+  // ── Novu-style in-app notifications ──
+  db.run(`CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    type TEXT NOT NULL DEFAULT 'comment',
+    message TEXT NOT NULL DEFAULT '',
+    related_item_id INTEGER,
+    related_user_id INTEGER,
+    comment_id INTEGER,
+    is_read INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT '',
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  )`);
+  try { db.run('ALTER TABLE notifications ADD COLUMN comment_id INTEGER'); } catch (e) { /* exists */ }
 
   // ── Seed tables: categories, ips, characters, canonical_tags ──
   db.run(`CREATE TABLE IF NOT EXISTS categories (
@@ -264,6 +346,13 @@ async function getDb() {
   try { db.run("ALTER TABLE items ADD COLUMN officiality TEXT DEFAULT 'official'"); } catch (e) { /* exists */ }
   try { db.run("ALTER TABLE items ADD COLUMN condition_key TEXT DEFAULT ''"); } catch (e) { /* exists */ }
   try { db.run("ALTER TABLE items ADD COLUMN tag_slugs TEXT DEFAULT '[]'"); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE items ADD COLUMN city TEXT DEFAULT ''"); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE items ADD COLUMN address TEXT DEFAULT ''"); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE items ADD COLUMN pay_method TEXT DEFAULT ''"); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE items ADD COLUMN expires_at TEXT DEFAULT ''"); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE items ADD COLUMN refreshed_at TEXT DEFAULT ''"); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE items ADD COLUMN last_modified_at TEXT DEFAULT ''"); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE items ADD COLUMN combo_flag INTEGER DEFAULT 0"); } catch (e) { /* exists */ }
 
   // Seed demo data
   const result = db.exec('SELECT COUNT(*) as count FROM users');
@@ -276,9 +365,16 @@ async function getDb() {
     // Column already exists, ignore
   }
 
+  // Migration: add token_version column if it doesn't exist
+  try {
+    db.run('ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+
   if (userCount === 0) {
     const bcrypt = require('bcryptjs');
-    const hash = bcrypt.hashSync('123456', 10);
+    const hash = bcrypt.hashSync('Asdf@1234', 10);
     const now = new Date().toISOString();
 
     // Insert 8 demo users
@@ -310,7 +406,8 @@ async function getDb() {
     }
 
     // Insert 12 demo items
-    const itemSQL = 'INSERT INTO items (seller_id, type, series, character_name, title, description, tags, condition, price, currency, price_value, delivery, quantity, gradient, height, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    const itemSQL = 'INSERT INTO items (seller_id, type, series, character_name, title, description, tags, condition, price, currency, price_value, delivery, quantity, gradient, height, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    const expiresAt = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
     const itemData = [
       [1, '立牌', '咒術廻戰', '五条悟', '五条悟 亞克力立牌 豪華版', '日版官方正品，購入後放置展示未使用，包裝完整無缺，附原廠收納袋。', '["咒術廻戰","五条悟"]', '全新未拆', 'NT$380', 'NT$', 380, '面交/郵寄', 1, '["#4c1d95","#7c3aed"]', 210],
       [2, '吧唧', '鬼滅之刃', '炭治郎', '炭治郎 × 禰豆子 吧唧套組 × 3', '三枚一套，品相良好，無明顯刮傷，背面鬆緊夾具正常，附個別收納袋。', '["鬼滅之刃","炭治郎"]', '9成新', 'NT$250', 'NT$', 250, '面交/郵寄', 1, '["#991b1b","#ef4444"]', 265],
@@ -327,7 +424,7 @@ async function getDb() {
     ];
     const itemStmt = db.prepare(itemSQL);
     for (const item of itemData) {
-      itemStmt.bind([...item, now]);
+      itemStmt.bind([...item, now, expiresAt]);
       itemStmt.step();
       itemStmt.reset();
     }
@@ -436,4 +533,4 @@ function runInsert(sql, params = []) {
   return result[0].values[0][0];
 }
 
-module.exports = { getDb, runAndSave, getOne, getAll, runInsert, saveDb };
+module.exports = { getDb, runAndSave, getOne, getAll, runInsert, saveDb, saveDbSync, flushDb };
