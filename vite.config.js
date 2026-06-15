@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
+// 从环境变量读取后端地址，默认 http://localhost:3001
+const apiTarget = process.env.VITE_API_TARGET || 'http://localhost:3001';
+
 export default defineConfig({
   plugins: [react()],
   build: {
@@ -16,7 +19,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: apiTarget,
         // 绕过系统代理，直接连接到目标服务器
         configure: (proxy, _options) => {
           proxy.on('proxyReq', (_proxyReq, req, _res) => {

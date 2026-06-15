@@ -4,9 +4,19 @@
 # 示例: ./deploy-remote.sh 8.213.222.70 root /opt/funoshi
 set -e
 
-SERVER_IP="${1:-8.213.222.70}"
+# 获取脚本所在目录作为源目录
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE_DIR="$SCRIPT_DIR"
+
+# 从环境变量或 .env 文件读取配置
+ENV_FILE="${SCRIPT_DIR}/.env"
+if [ -f "$ENV_FILE" ]; then
+  export $(grep -v '^#' "$ENV_FILE" | grep -v '^$' | xargs)
+fi
+
+SERVER_IP="${1:-${SERVER_IP:-8.213.222.70}}"
 SERVER_USER="${2:-root}"
-TARGET_DIR="${3:-/opt/funoshi}"
+TARGET_DIR="${3:-${APP_DIR:-/opt/funoshi}}"
 SSH_KEY="${SSH_KEY:-~/.ssh/id_rsa}"
 
 echo "==> 检查 SSH 连接..."
@@ -30,7 +40,7 @@ rsync -avz \
   --exclude '.git' \
   --exclude 'deploy-remote.sh' \
   --exclude '.env' \
-  /Users/1z/Downloads/scdarymkt/ \
+  "$SOURCE_DIR/" \
   "$SERVER_USER@$SERVER_IP:$TARGET_DIR/"
 
 echo ""

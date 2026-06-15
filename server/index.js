@@ -16,6 +16,7 @@ const bcrypt = require('bcryptjs');
 const { getDb, runAndSave, getOne, getAll, runInsert, generateShareCode } = require('./db');
 const { generateToken, authMiddleware, revokeUserTokens } = require('./auth');
 const { setupAdminRoutes } = require('./admin');
+const logger = require('./logger');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -1603,7 +1604,7 @@ app.get('/api/chat/:peerId', authMiddleware, (req, res) => {
 
 // ─── GLOBAL ERROR HANDLER ──────────────────────────────────────────────────
 app.use((err, req, res, next) => {
-  console.error('[GlobalError]', err.message || err);
+  logger.error('[GlobalError]', { message: err.message, stack: err.stack });
   if (err instanceof multer.MulterError) {
     return res.status(400).json({ error: `Upload error: ${err.message}` });
   }
@@ -1615,11 +1616,11 @@ let server = null;
 let httpsServer = null;
 
 function shutdown(signal) {
-  console.log(`[${signal}] Shutting down gracefully...`);
+  logger.info(`[${signal}] Shutting down gracefully...`);
   const closeAll = () => {
     const { syncDbBeforeOperation } = require('./db');
     syncDbBeforeOperation();
-    console.log('Database saved. Exiting.');
+    logger.info('Database saved. Exiting.');
     process.exit(0);
   };
 
@@ -1628,7 +1629,7 @@ function shutdown(signal) {
   if (total === 0) return closeAll();
 
   const onClose = (name) => {
-    console.log(`${name} server closed`);
+    logger.info(`${name} server closed`);
     closed++;
     if (closed >= total) closeAll();
   };
@@ -1637,7 +1638,7 @@ function shutdown(signal) {
   if (httpsServer) httpsServer.close(() => onClose('HTTPS'));
 
   setTimeout(() => {
-    console.error('Forced shutdown after timeout');
+    logger.error('Forced shutdown after timeout');
     process.exit(1);
   }, 10000);
 }

@@ -2,15 +2,27 @@
 # 在服务器上生成自签名 SSL 证书并配置 HTTPS
 set -e
 
-cd /opt/funoshi
+# 从环境变量或 .env 文件读取配置
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="${SCRIPT_DIR}/.env"
+
+# 加载 .env 文件（如果存在）
+if [ -f "$ENV_FILE" ]; then
+  export $(grep -v '^#' "$ENV_FILE" | grep -v '^$' | xargs)
+fi
+
+APP_DIR="${APP_DIR:-/opt/funoshi}"
+SERVER_IP="${SERVER_IP:-8.213.222.70}"
+
+cd "$APP_DIR"
 
 echo "==> 1. 生成自签名 SSL 证书..."
 mkdir -p ssl
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
   -keyout ssl/key.pem \
   -out ssl/cert.pem \
-  -subj "/C=CN/ST=Beijing/L=Beijing/O=FunOshi/CN=8.213.222.70" \
-  -addext "subjectAltName=IP:8.213.222.70"
+  -subj "/C=CN/ST=Beijing/L=Beijing/O=FunOshi/CN=${SERVER_IP}" \
+  -addext "subjectAltName=IP:${SERVER_IP}"
 
 echo "==> 2. 备份原 server/index.js..."
 cp server/index.js server/index.js.bak
@@ -771,8 +783,8 @@ ps aux | grep 'node server' | grep -v grep
 echo ""
 echo "============================================"
 echo "  HTTPS 部署完成！"
-echo "  HTTP:  http://8.213.222.70:3001"
-echo "  HTTPS: https://8.213.222.70:3443"
+echo "  HTTP:  http://${SERVER_IP}:3001"
+echo "  HTTPS: https://${SERVER_IP}:3443"
 echo ""
 echo "  访问 HTTPS 时浏览器会提示不安全，"
 echo "  点击「高级」→「继续访问」即可。"

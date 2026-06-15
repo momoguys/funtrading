@@ -2,8 +2,17 @@
 # FunOshi 部署脚本 - 在阿里云服务器上执行
 set -e
 
-APP_DIR="/opt/funoshi"
-PORT=3001
+# 从环境变量或 .env 文件读取配置
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="${SCRIPT_DIR}/.env"
+
+# 加载 .env 文件（如果存在）
+if [ -f "$ENV_FILE" ]; then
+  export $(grep -v '^#' "$ENV_FILE" | grep -v '^$' | xargs)
+fi
+
+APP_DIR="${APP_DIR:-/opt/funoshi}"
+PORT="${PORT:-3001}"
 
 # ── 环境变量（首次部署时自动生成，已存在的不会被覆盖） ──
 ENV_FILE="$APP_DIR/.env"

@@ -4,7 +4,11 @@ const bcrypt = require('bcryptjs');
 const { escapeLike } = require('./validate');
 const { revokeUserTokens } = require('./auth');
 
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'yeezhang';
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
+if (!ADMIN_USERNAME) {
+  console.error('FATAL: ADMIN_USERNAME environment variable is required');
+  process.exit(1);
+}
 // Admin password hash — MUST be set via ADMIN_PASSWORD (bcrypt hash) or ADMIN_PASSWORD_PLAIN (will be hashed on startup)
 const ADMIN_PASSWORD_PLAIN = process.env.ADMIN_PASSWORD_PLAIN;
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD || (ADMIN_PASSWORD_PLAIN ? bcrypt.hashSync(ADMIN_PASSWORD_PLAIN, 12) : null);

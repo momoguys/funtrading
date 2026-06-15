@@ -2,7 +2,19 @@
 # 在服务器上执行的初始化脚本
 set -e
 
-cd /opt/funoshi
+# 从环境变量或 .env 文件读取配置
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="${SCRIPT_DIR}/.env"
+
+# 加载 .env 文件（如果存在）
+if [ -f "$ENV_FILE" ]; then
+  export $(grep -v '^#' "$ENV_FILE" | grep -v '^$' | xargs)
+fi
+
+APP_DIR="${APP_DIR:-/opt/funoshi}"
+SERVER_IP="${SERVER_IP:-8.213.222.70}"
+
+cd "$APP_DIR"
 
 # 加载环境变量
 export $(grep -v '^#' .env | xargs)
@@ -19,7 +31,7 @@ After=network.target
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/opt/funoshi
+WorkingDirectory=${APP_DIR}
 ExecStart=/usr/bin/node server/index.js
 Restart=always
 RestartSec=5
@@ -49,5 +61,5 @@ systemctl status funoshi --no-pager | head -15
 
 echo ""
 echo "============================================"
-echo "  部署完成! http://8.213.222.70:3001"
+echo "  部署完成! http://${SERVER_IP}:3001"
 echo "============================================"

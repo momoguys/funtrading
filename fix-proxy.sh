@@ -1,6 +1,11 @@
 #!/bin/bash
 # 一键修复代理问题 - 让 localhost 绕过代理
 
+# 获取脚本所在目录
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FRONTEND_PORT=5173
+BACKEND_PORT=3001
+
 echo "=== FunOshi 代理修复工具 ==="
 echo ""
 
@@ -12,15 +17,15 @@ echo "✓ 已设置 no_proxy 环境变量"
 # 2. 测试本地访问
 echo ""
 echo "=== 测试本地访问 ==="
-echo -n "前端 (localhost:5173): "
-if curl -s --max-time 3 http://localhost:5173/ > /dev/null 2>&1; then
+echo -n "前端 (localhost:$FRONTEND_PORT): "
+if curl -s --max-time 3 "http://localhost:$FRONTEND_PORT/" > /dev/null 2>&1; then
   echo "✓ 正常"
 else
   echo "✗ 失败（前端可能未启动）"
 fi
 
-echo -n "后端 (localhost:3001): "
-if curl -s --max-time 3 http://localhost:3001/api/auth/me > /dev/null 2>&1; then
+echo -n "后端 (localhost:$BACKEND_PORT): "
+if curl -s --max-time 3 "http://localhost:$BACKEND_PORT/api/auth/me" > /dev/null 2>&1; then
   echo "✓ 正常"
 else
   echo "✗ 失败（后端可能未启动）"
@@ -41,13 +46,13 @@ echo ""
 # 4. 启动前端和后端（如果需要）
 echo "=== 启动服务 ==="
 echo "如需启动前端和后端，请新开终端执行："
-echo "  终端 1: cd /Users/1z/Downloads/scdarymkt && node server/index.js"
-echo "  终端 2: cd /Users/1z/Downloads/scdarymkt && npm run dev"
+echo "  终端 1: cd $SCRIPT_DIR && npm run server"
+echo "  终端 2: cd $SCRIPT_DIR && npm run dev"
 echo ""
 
 # 5. 尝试自动打开浏览器
 echo "=== 打开浏览器 ==="
-open http://localhost:5173/ 2>/dev/null || echo "请手动打开 http://localhost:5173/"
+open "http://localhost:$FRONTEND_PORT/" 2>/dev/null || echo "请手动打开 http://localhost:$FRONTEND_PORT/"
 
 echo ""
 echo "=== 完成 ==="
