@@ -3,7 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 
-const DB_PATH = path.join(__dirname, 'data.db');
+// Database path configurable via environment variable DB_PATH
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
 
 // ── Seed data from JSON files ──
 function loadSeed(file) {
@@ -52,8 +53,8 @@ function saveDbSync() {
   }
 }
 
-// Flush pending save before important operations
-function flushDb() {
+// Sync pending database changes before important operations (e.g., shutdown, backup)
+function syncDbBeforeOperation() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   if (savePending) { saveDbSync(); savePending = false; }
 }
@@ -576,4 +577,4 @@ function generateShareCode() {
   return code;
 }
 
-module.exports = { getDb, runAndSave, getOne, getAll, runInsert, generateShareCode, saveDb, saveDbSync, flushDb };
+module.exports = { getDb, runAndSave, getOne, getAll, runInsert, generateShareCode, saveDb, saveDbSync, syncDbBeforeOperation };

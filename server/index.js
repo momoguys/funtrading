@@ -7,6 +7,8 @@ const rateLimit = require('express-rate-limit');
 const cookieParser = require('cookie-parser');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
+const https = require('https');
 const crypto = require('crypto');
 const multer = require('multer');
 const sharp = require('sharp');
@@ -17,8 +19,28 @@ const { setupAdminRoutes } = require('./admin');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+const HTTPS_PORT = process.env.HTTPS_PORT || 443;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const BCRYPT_ROUNDS = 12;
+const SSL_DIR = path.join(__dirname, '..', 'ssl');
+const SSL_AVAILABLE = fs.existsSync(path.join(SSL_DIR, 'key.pem')) && fs.existsSync(path.join(SSL_DIR, 'cert.pem'));
+const SECURE_COOKIE = !!(IS_PRODUCTION && SSL_AVAILABLE);
+
+// ── Constants (extracted from magic numbers) ──
+const CSRF_MAX_AGE = 8 * 60 * 60 * 1000; // 8 hours
+const GLOBAL_RATE_LIMIT_WINDOW = 15 * 60 * 1000; // 15 minutes
+const GLOBAL_RATE_LIMIT_MAX = 200; // requests per window
+const AUTH_RATE_LIMIT_MAX = 20; // requests per window for auth endpoints
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const DAILY_POST_LIMIT = 10; // max posts per day
+const DAILY_VIEW_LIMIT = 30; // max views per day
+const MAX_ITEMS_PER_PAGE = 100; // max items per page
+const MAX_PAGE_NUMBER = 1000; // max page number
+const DEFAULT_PAGE_SIZE = 20; // default items per page
+const TOKEN_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
+const IMAGE_MAX_DIM = 1200; // max image dimension
+const IMAGE_QUALITY = 80; // JPEG quality
+const DEBOUNCE_SAVE_MS = 50; // debounce DB save
 
 // ── Sanitization utilities ──
 function stripHtml(str) {
@@ -46,9 +68,9 @@ function setCsrfCookie(res) {
   const token = generateCsrfToken();
   res.cookie('csrf_token', token, {
     httpOnly: false,
-    secure: IS_PRODUCTION,
+    secure: SECURE_COOKIE,
     sameSite: 'strict',
-    maxAge: 8 * 60 * 60 * 1000 // 8 hours, matches typical session
+    maxAge: CSRF_MAX_AGE
   });
   return token;
 }
@@ -134,15 +156,16 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       scriptSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", "data:", "https:"],
-      connectSrc: ["'self'"],
+      connectSrc: ["'self'", "ws:", "wss:"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
       objectSrc: ["'none'"],
       mediaSrc: ["'self'"],
       frameSrc: ["'none'"],
     },
+    upgradeInsecureRequests: null, // 自签名证书不强制升级 HTTP→HTTPS
   } : false,
   crossOriginResourcePolicy: { policy: "cross-origin" },
-  hsts: isProduction ? { maxAge: 15552000, includeSubDomains: false } : false,
+  hsts: false, // 自签名证书不启用 HSTS（避免浏览器强制 HTTPS 导致无法访问）
 }));
 
 // Cookie parser (needed for req.cookies)
@@ -166,8 +189,8 @@ app.use(csrfMiddleware);
 // ── Rate Limiting ──
 // Global rate limiter — skip for local dev / localhost
 const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 200,
+  windowMs: GLOBAL_RATE_LIMIT_WINDOW,
+  max: GLOBAL_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
@@ -180,8 +203,8 @@ app.use('/api', globalLimiter);
 
 // Strict rate limiter for auth endpoints
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
+  windowMs: GLOBAL_RATE_LIMIT_WINDOW,
+  max: AUTH_RATE_LIMIT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many auth attempts, please try again later.' },
@@ -323,9 +346,9 @@ app.post('/api/auth/register', (req, res) => {
     
     res.cookie('ft_token', token, {
       httpOnly: true,
-      secure: IS_PRODUCTION,
+      secure: SECURE_COOKIE,
       sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000
+      maxAge: TOKEN_MAX_AGE
     });
     const csrfToken = setCsrfCookie(res);
     
@@ -366,7 +389,7 @@ app.post('/api/auth/login', (req, res) => {
     
     res.cookie('ft_token', token, {
       httpOnly: true,
-      secure: IS_PRODUCTION,
+      secure: SECURE_COOKIE,
       sameSite: 'strict',
       maxAge: 7 * 24 * 60 * 60 * 1000
     });
@@ -1589,26 +1612,34 @@ app.use((err, req, res, next) => {
 
 // ─── GRACEFUL SHUTDOWN ─────────────────────────────────────────────────────
 let server = null;
+let httpsServer = null;
 
 function shutdown(signal) {
   console.log(`[${signal}] Shutting down gracefully...`);
-  if (server) {
-    server.close(() => {
-      console.log('HTTP server closed');
-      const { flushDb } = require('./db');
-      flushDb();
-      console.log('Database saved. Exiting.');
-      process.exit(0);
-    });
-    setTimeout(() => {
-      console.error('Forced shutdown after timeout');
-      process.exit(1);
-    }, 10000);
-  } else {
-    const { flushDb } = require('./db');
-    flushDb();
+  const closeAll = () => {
+    const { syncDbBeforeOperation } = require('./db');
+    syncDbBeforeOperation();
+    console.log('Database saved. Exiting.');
     process.exit(0);
-  }
+  };
+
+  let closed = 0;
+  const total = (server ? 1 : 0) + (httpsServer ? 1 : 0);
+  if (total === 0) return closeAll();
+
+  const onClose = (name) => {
+    console.log(`${name} server closed`);
+    closed++;
+    if (closed >= total) closeAll();
+  };
+
+  if (server) server.close(() => onClose('HTTP'));
+  if (httpsServer) httpsServer.close(() => onClose('HTTPS'));
+
+  setTimeout(() => {
+    console.error('Forced shutdown after timeout');
+    process.exit(1);
+  }, 10000);
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
@@ -1616,8 +1647,8 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 
 process.on('uncaughtException', (err) => {
   console.error('[UncaughtException]', err.message, err.stack);
-  const { flushDb } = require('./db');
-  flushDb();
+  const { syncDbBeforeOperation } = require('./db');
+  syncDbBeforeOperation();
   process.exit(1);
 });
 
@@ -1625,26 +1656,12 @@ process.on('unhandledRejection', (reason) => {
   console.error('[UnhandledRejection]', reason);
 });
 
-// Initialize DB and start server
-getDb().then(() => {
-  server = app.listen(PORT, () => {
-    console.log(`FunOshi server running on http://localhost:${PORT}`);
-  });
+// ── WebSocket setup (shared across HTTP & HTTPS) ──
+const wsClients = new Map();
 
-  // Auto-clean old chat messages (30 days)
-  const cleanMessages = () => {
-    try {
-      const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      runAndSave('DELETE FROM messages WHERE created_at < ?', [cutoff]);
-    } catch {}
-  };
-  cleanMessages();
-  setInterval(cleanMessages, 60 * 60 * 1000);
-
-  // ── WebSocket server for P2P chat ──
+function setupWebSocket(httpServer) {
   const { WebSocketServer } = require('ws');
-  const wss = new WebSocketServer({ server, path: '/ws' });
-  const clients = new Map();
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
 
   function getCookieFromHeader(header, name) {
     if (!header) return null;
@@ -1652,7 +1669,6 @@ getDb().then(() => {
     return match ? match.slice(name.length + 1) : null;
   }
 
-  // JWT_SECRET must be set via environment variable
   const JWT_SECRET = process.env.JWT_SECRET;
   if (!JWT_SECRET) {
     console.error('FATAL: JWT_SECRET environment variable is required for WebSocket server');
@@ -1664,7 +1680,6 @@ getDb().then(() => {
     let authenticated = false;
     let authTimer = null;
 
-    // Set a 10-second authentication deadline
     authTimer = setTimeout(() => {
       if (!authenticated) {
         try { ws.send(JSON.stringify({ type: 'auth_err', error: 'Authentication timeout' })); } catch {}
@@ -1676,7 +1691,6 @@ getDb().then(() => {
       try {
         const jwt = require('jsonwebtoken');
         const payload = jwt.verify(token, JWT_SECRET);
-        // Verify token_version is still valid and user is not banned
         const user = getOne('SELECT token_version, banned FROM users WHERE id = ?', [payload.userId]);
         if (!user || user.token_version !== payload.tokenVersion) {
           return false;
@@ -1687,7 +1701,7 @@ getDb().then(() => {
           return false;
         }
         userId = payload.userId;
-        clients.set(userId, ws);
+        wsClients.set(userId, ws);
         authenticated = true;
         if (authTimer) { clearTimeout(authTimer); authTimer = null; }
         ws.send(JSON.stringify({ type: 'auth_ok', userId }));
@@ -1699,9 +1713,7 @@ getDb().then(() => {
 
     try {
       const token = getCookieFromHeader(req.headers.cookie, 'ft_token');
-      if (token) {
-        tryAuth(token);
-      }
+      if (token) { tryAuth(token); }
     } catch { }
 
     ws.on('message', (raw) => {
@@ -1734,7 +1746,7 @@ getDb().then(() => {
             content: text,
             createdAt: now,
           };
-          const peerWs = clients.get(to);
+          const peerWs = wsClients.get(to);
           if (peerWs && peerWs.readyState === 1) {
             peerWs.send(JSON.stringify(outMsg));
           }
@@ -1744,9 +1756,48 @@ getDb().then(() => {
     });
 
     ws.on('close', () => {
-      if (userId) clients.delete(userId);
+      if (userId) wsClients.delete(userId);
     });
   });
+}
+
+// Initialize DB and start server(s)
+getDb().then(() => {
+  // ── HTTP server ──
+  server = http.createServer(app);
+  server.listen(PORT, () => {
+    console.log(`FunOshi HTTP server on port ${PORT}`);
+  });
+
+  // ── HTTPS server (if SSL certs exist) ──
+  if (SSL_AVAILABLE) {
+    try {
+      const sslOptions = {
+        key: fs.readFileSync(path.join(SSL_DIR, 'key.pem')),
+        cert: fs.readFileSync(path.join(SSL_DIR, 'cert.pem')),
+      };
+      httpsServer = https.createServer(sslOptions, app);
+      httpsServer.listen(HTTPS_PORT, () => {
+        console.log(`FunOshi HTTPS server on port ${HTTPS_PORT}`);
+      });
+    } catch (e) {
+      console.error('Failed to start HTTPS server:', e.message);
+    }
+  }
+
+  // Auto-clean old chat messages (30 days)
+  const cleanMessages = () => {
+    try {
+      const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      runAndSave('DELETE FROM messages WHERE created_at < ?', [cutoff]);
+    } catch {}
+  };
+  cleanMessages();
+  setInterval(cleanMessages, 60 * 60 * 1000);
+
+  // ── WebSocket on both servers ──
+  setupWebSocket(server);
+  if (httpsServer) setupWebSocket(httpsServer);
 }).catch((err) => {
   console.error('Failed to initialize database:', err);
   process.exit(1);
