@@ -7,28 +7,37 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  // 监听 API 401 事件：cookie 失效或不匹配时强制登出
+  useEffect(() => {
+    const onAuthFail = () => {
+      // 清除前端状态，不调用 api.logout() 避免循环
+      setUser(null);
+    };
+    window.addEventListener('funoshi-auth-fail', onAuthFail);
+    return () => window.removeEventListener('funoshi-auth-fail', onAuthFail);
+  }, []);
+
   useEffect(() => {
     // Check if user is logged in by calling /api/auth/me
     // The backend will read the httpOnly cookie automatically
     api.me()
-      .then((data) => setUser(data.user))
+      .then((data) => {
+        setUser(data.user);
+      })
       .catch(() => {
-        // User not logged in, that's ok
         setUser(null);
       })
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email, password) => {
-    const data = await api.login({ email, password });
-    // Token is now in httpOnly cookie, just set user state
+  const login = useCallback(async (email, password, rememberMe) => {
+    const data = await api.login({ email, password, rememberMe });
     setUser(data.user);
     return data.user;
   }, []);
 
   const register = useCallback(async (body) => {
     const data = await api.register(body);
-    // Token is now in httpOnly cookie, just set user state
     setUser(data.user);
     return data.user;
   }, []);

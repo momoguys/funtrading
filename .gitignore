@@ -7,4 +7,16 @@ dist/
 .env
 *.tar.gz
 uploads/
-server/data.db
+backups/
+logs/
+*.log
+
+# Database files
+server/*.db
+server/*.db-shm
+server/*.db-wal
+
+# Temporary files
+*.tmp
+*.bak
+*~

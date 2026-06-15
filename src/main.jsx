@@ -7,8 +7,10 @@ import { api } from './utils/api';
 import { validate, required, isPrice } from './utils/validate';
 import AppHeader from './components/Header';
 import Footer from './components/Footer';
+import ErrorBoundary from './components/ErrorBoundary';
+import ChatFAB from './components/ChatFAB';
 
-// Lazy-loaded page components — only loaded when navigated to
+// Lazy-loaded page components - only loaded when navigated to
 const HomePage = lazy(() => import('./components/HomePage'));
 const ItemPage = lazy(() => import('./components/ItemPage'));
 const SellerPage = lazy(() => import('./components/SellerPage'));
@@ -16,6 +18,9 @@ const ProfilePage = lazy(() => import('./components/ProfilePage'));
 const AuthPage = lazy(() => import('./components/AuthPage'));
 const PostPage = lazy(() => import('./components/PostPage'));
 const ArchivePage = lazy(() => import('./components/ArchivePage'));
+const TermsPage = lazy(() => import('./components/TermsPage'));
+const PrivacyPage = lazy(() => import('./components/PrivacyPage'));
+const VersionHistoryPage = lazy(() => import('./components/VersionHistoryPage'));
 
 // Shared loading skeleton for lazy pages
 const PageLoader = () => (
@@ -79,8 +84,8 @@ function PriceEditModal({ item, tx, onClose, onSaved }) {
         </div>
         <div style={{ fontSize: '11px', color: 'var(--t3)', marginBottom: '16px' }}>{tx.price || 'Giá hiện tại'}: {item.price}</div>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button onClick={onClose} style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--bd)', borderRadius: '11px', color: 'var(--t2)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>{tx.cancel || 'Cancel'}</button>
-          <button onClick={handleSave} disabled={saving} style={{ flex: 1, padding: '11px', background: 'var(--pink)', border: 'none', borderRadius: '11px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: 'pointer', opacity: saving ? 0.6 : 1 }}>{saving ? '...' : tx.editPriceBtn}</button>
+          <button onClick={onClose} style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--bd)', borderRadius: '12px', color: 'var(--t2)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>{tx.cancel || 'Cancel'}</button>
+          <button onClick={handleSave} disabled={saving} style={{ flex: 1, padding: '11px', background: 'var(--pink)', border: 'none', borderRadius: '12px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: 'pointer', opacity: saving ? 0.6 : 1 }}>{saving ? '...' : tx.editPriceBtn}</button>
         </div>
       </div>
     </div>
@@ -115,12 +120,12 @@ function DescEditModal({ item, tx, onClose, onSaved }) {
         <div style={{ fontSize: '18px', fontWeight: '800', marginBottom: '20px' }}>{tx.editDescTitle}</div>
         <div style={{ marginBottom: '14px' }}>
           <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '7px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{tx.editDescLabel}</label>
-          <textarea value={desc} onChange={(e) => setError('') || setDesc(e.target.value)} rows={5} maxLength={1000} style={{ width: '100%', padding: '10px 12px', background: 'var(--s2)', border: `1px solid ${error ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box' }} />
+          <textarea value={desc} onChange={(e) => setError('') || setDesc(e.target.value)} rows={5} maxLength={120} style={{ width: '100%', padding: '10px 12px', background: 'var(--s2)', border: `1px solid ${error ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box' }} />
           {error && <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '6px' }}>{error}</div>}
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button onClick={onClose} style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--bd)', borderRadius: '11px', color: 'var(--t2)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>{tx.cancel || 'Cancel'}</button>
-          <button onClick={handleSave} disabled={saving} style={{ flex: 1, padding: '11px', background: 'var(--pink)', border: 'none', borderRadius: '11px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: 'pointer', opacity: saving ? 0.6 : 1 }}>{saving ? '...' : tx.editDescBtn}</button>
+          <button onClick={onClose} style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--bd)', borderRadius: '12px', color: 'var(--t2)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>{tx.cancel || 'Cancel'}</button>
+          <button onClick={handleSave} disabled={saving} style={{ flex: 1, padding: '11px', background: 'var(--pink)', border: 'none', borderRadius: '12px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: 'pointer', opacity: saving ? 0.6 : 1 }}>{saving ? '...' : tx.editDescBtn}</button>
         </div>
       </div>
     </div>
@@ -156,7 +161,7 @@ function DelistModal({ item, tx, onClose, onDelisted }) {
         <div style={{ fontSize: '18px', fontWeight: '800', marginBottom: '6px' }}>{tx.delistTitle}</div>
         <div style={{ fontSize: '13px', color: 'var(--t3)', marginBottom: '16px' }}>{item.title}</div>
 
-        {/* ⚠️ Warning — cannot be restored */}
+        {/* ⚠️ Warning - cannot be restored */}
         <div style={{
           fontSize: '13px', color: '#f59e0b', marginBottom: '18px',
           padding: '12px 14px', background: 'rgba(245,158,11,0.08)',
@@ -199,8 +204,8 @@ function DelistModal({ item, tx, onClose, onDelisted }) {
 
         {error && <div style={{ fontSize: '12px', color: '#fca5a5', marginBottom: '12px', padding: '8px 12px', background: 'rgba(220,38,38,0.1)', borderRadius: '8px' }}>{error}</div>}
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button onClick={onClose} style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--bd)', borderRadius: '11px', color: 'var(--t2)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>{tx.cancel || 'Cancel'}</button>
-          <button onClick={handleDelist} disabled={saving || !confirmed} style={{ flex: 1, padding: '11px', background: '#dc2626', border: 'none', borderRadius: '11px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: confirmed && !saving ? 'pointer' : 'not-allowed', opacity: confirmed && !saving ? 1 : 0.4 }}>{saving ? '...' : tx.delistBtn}</button>
+          <button onClick={onClose} style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--bd)', borderRadius: '12px', color: 'var(--t2)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>{tx.cancel || 'Cancel'}</button>
+          <button onClick={handleDelist} disabled={saving || !confirmed} style={{ flex: 1, padding: '11px', background: '#dc2626', border: 'none', borderRadius: '12px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: confirmed && !saving ? 'pointer' : 'not-allowed', opacity: confirmed && !saving ? 1 : 0.4 }}>{saving ? '...' : tx.delistBtn}</button>
         </div>
       </div>
     </div>
@@ -232,7 +237,37 @@ function App() {
   const [categories, setCategories] = useState([]);
   const [ips, setIps] = useState([]);
   const [tagDefs, setTagDefs] = useState([]);
+  const [pendingShareCode, setPendingShareCode] = useState(null); // share code waiting for login
+  const [homeTagFilter, setHomeTagFilter] = useState(null); // tag slug for direct nav from item detail
   const tx = R[lang];
+  const scrollContainerRef = useRef(null);
+  const scrollPositions = useRef({});
+  const pageRef = useRef(page);
+  useEffect(() => { pageRef.current = page; }, [page]);
+
+  const saveScroll = useCallback(() => {
+    if (scrollContainerRef.current) {
+      scrollPositions.current[page] = scrollContainerRef.current.scrollTop;
+    }
+  }, [page]);
+
+  // Restore scroll position when page changes
+  useEffect(() => {
+    if (!scrollContainerRef.current) return;
+    const saved = scrollPositions.current[page];
+    if (saved !== undefined && saved > 0) {
+      // Double rAF ensures DOM is fully laid out
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = saved;
+          }
+        });
+      });
+    } else {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [page]);
 
   // Load seed data (categories, IPs, tags) on mount
   useEffect(() => {
@@ -241,12 +276,51 @@ function App() {
     api.getTags().then(d => setTagDefs(d.tags || [])).catch(() => {});
   }, []);
 
+  // Build hash string for an item: #item/s/SHARECODE (encrypted, unguessable)
+  const itemHash = useCallback((item) => {
+    if (item.shareCode) return `item/s/${item.shareCode}`;
+    return `item`;
+  }, []);
+
   const pushPage = useCallback((p, state = null) => {
+    saveScroll();
     setPrevPage(page);
     setPage(p);
     if (p === 'home') setSearch('');
-    window.history.pushState({ page: p, ...state }, '', `#${p}`);
-  }, [page]);
+    const hash = p === 'item' && state && state.item ? `#${itemHash(state.item)}` : `#${p}`;
+    window.history.pushState({ page: p, ...state }, '', hash);
+  }, [page, saveScroll, itemHash]);
+
+  // Parse a direct-link hash like #item/s/SHARECODE
+  const parseItemHash = useCallback((hash) => {
+    const m = hash.match(/^#item\/s\/([a-zA-Z0-9]+)$/);
+    if (!m) return null;
+    return { code: m[1] };
+  }, []);
+
+  // Resolve direct link: fetch item by share_code, then navigate
+  const resolveDirectLink = useCallback(async (parsed) => {
+    try {
+      const result = await api.getItemByCode(parsed.code);
+      if (result && result.item) {
+        setSelItem(result.item);
+        if (!user) {
+          // Not logged in: set pending state, show auth page, update URL
+          setPendingShareCode(parsed.code);
+          setPage('auth');
+          window.history.replaceState({ page: 'auth' }, '', `#auth`);
+        } else {
+          setPage('item');
+          window.history.replaceState({ page: 'item', item: result.item }, '', `#${itemHash(result.item)}`);
+        }
+      } else {
+        setPage('home');
+      }
+    } catch (e) {
+      console.error('Direct link resolve failed:', e);
+      setPage('home');
+    }
+  }, [itemHash, user]);
 
   const replacePage = useCallback((p) => {
     setPage(p);
@@ -254,20 +328,51 @@ function App() {
   }, []);
 
   // Guard protected pages: redirect to auth if not logged in
+  // Skip guard when pendingShareCode is set (user clicked a share link, waiting for login)
   useEffect(() => {
+    if (pendingShareCode) return; // don't guard while resolving share link
     if (!user && (page === 'item' || page === 'post')) {
       replacePage('auth');
     }
-  }, [user, page]);
+  }, [user, page, pendingShareCode]);
+
+  // After login: if there's a pending share link, resolve it and go to item page
+  useEffect(() => {
+    if (user && pendingShareCode) {
+      setPendingShareCode(null);
+      api.getItemByCode(pendingShareCode).then(result => {
+        if (result && result.item) {
+          setSelItem(result.item);
+          setPage('item');
+          window.history.replaceState({ page: 'item', item: result.item }, '', `#${itemHash(result.item)}`);
+        } else {
+          setPage('home');
+        }
+      }).catch(() => setPage('home'));
+    }
+  }, [user, pendingShareCode, itemHash]);
 
   // Persist language preference
   useEffect(() => {
     try { localStorage.setItem('ft_lang', lang); } catch {}
   }, [lang]);
 
-  // Handle browser back/forward
+  // Handle browser back/forward and initial direct-link resolution
   useEffect(() => {
+    // Check for direct link on initial mount
+    const parsed = parseItemHash(window.location.hash);
+    if (parsed) {
+      resolveDirectLink(parsed).catch(e => {
+        console.error('Direct link resolve failed:', e);
+        setPage('home');
+      });
+    }
+
     const onPop = (e) => {
+      // Save scroll using ref to avoid stale closure
+      if (scrollContainerRef.current) {
+        scrollPositions.current[pageRef.current] = scrollContainerRef.current.scrollTop;
+      }
       if (e.state && e.state.page) {
         setPage(e.state.page);
         if (e.state.item) setSelItem(e.state.item);
@@ -277,12 +382,12 @@ function App() {
       }
     };
     window.addEventListener('popstate', onPop);
-    // Init history entry for home
-    if (!window.history.state || !window.history.state.page) {
+    // Init history entry — skip if direct link already handled
+    if (!parsed && (!window.history.state || !window.history.state.page)) {
       window.history.replaceState({ page: 'home' }, '', '#home');
     }
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [parseItemHash, resolveDirectLink]);
 
   // Load favorites when user is logged in
   useEffect(() => {
@@ -312,13 +417,23 @@ function App() {
     if (p === 'post' && !user) { pushPage('auth'); return; }
     pushPage(p);
   };
+  const onNav = (p) => {
+    if (p === 'contact') { window.open('mailto:support@funoshi.com', '_blank'); return; }
+    pushPage(p);
+  };
   const openItem = (item) => {
     if (!user) { pushPage('auth'); return; }
     setSelItem(item);
     pushPage('item', { item });
   };
   const openSeller = (seller) => { setSelSeller(seller); pushPage('seller', { seller }); };
-  const goBack = () => { window.history.back(); };
+  const goBack = () => { saveScroll(); window.history.back(); };
+  const goHomeWithTag = useCallback((tagSlug) => {
+    saveScroll();
+    setHomeTagFilter(tagSlug);
+    setPage('home');
+    window.history.pushState({ page: 'home' }, '', '#home');
+  }, [saveScroll]);
 
   const handleEditItem = useCallback((item) => setEditItem(item), []);
   const handleDelistItem = useCallback((item) => setDelistItem(item), []);
@@ -328,23 +443,30 @@ function App() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
-      <AppHeader page={page} setPage={nav} lang={lang} setLang={setLang} tx={tx} search={search} onSearch={setSearch} />
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <AppHeader page={page} setPage={nav} lang={lang} setLang={setLang} tx={tx} search={search} onSearch={setSearch} onViewItem={openItem} />
+      <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
         <Suspense fallback={<PageLoader />}>
-        {page === 'home'    && <HomePage    lang={lang} tx={tx} onView={openItem} onViewSeller={openSeller} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} search={search} onSearch={setSearch} onPost={() => nav('post')} favIds={favIds} onToggleFav={toggleFav} categories={categories} ips={ips} tagDefs={tagDefs} />}
-        {page === 'item'    && selItem      && <ItemPage    item={selItem} tx={tx} onBack={goBack} onViewSeller={openSeller} onView={openItem} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} favIds={favIds} onToggleFav={toggleFav} ips={ips} categories={categories} tagDefs={tagDefs} lang={lang} />}
+        <div style={{ display: page === 'home' ? undefined : 'none', height: '100%' }}>
+          <HomePage    lang={lang} tx={tx} onView={openItem} onViewSeller={openSeller} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} search={search} onSearch={setSearch} onPost={() => nav('post')} favIds={favIds} onToggleFav={toggleFav} categories={categories} ips={ips} tagDefs={tagDefs} initialTag={homeTagFilter} onTagApplied={() => setHomeTagFilter(null)} />
+        </div>
+        {page === 'item'    && selItem      && <ItemPage    item={selItem} tx={tx} onBack={goBack} onViewSeller={openSeller} onView={openItem} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} favIds={favIds} onToggleFav={toggleFav} ips={ips} categories={categories} tagDefs={tagDefs} lang={lang} onTagClick={goHomeWithTag} />}
         {page === 'seller'  && selSeller    && <SellerPage  seller={selSeller} tx={tx} onBack={goBack} onView={openItem} />}
         {page === 'post'    && <PostPage    lang={lang} tx={tx} onViewBrowse={() => nav('home')} categories={categories} ips={ips} tagDefs={tagDefs} />}
         {page === 'profile' && <ProfilePage lang={lang} tx={tx} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onView={openItem} onGoHome={() => replacePage('home')} />}
         {page === 'archive' && <ArchivePage tx={tx} onView={openItem} />}
         {page === 'auth'    && <AuthPage    lang={lang} tx={tx} setPage={nav} />}
+        {page === 'terms'   && <TermsPage   lang={lang} onBack={() => replacePage('home')} />}
+        {page === 'privacy' && <PrivacyPage lang={lang} onBack={() => replacePage('home')} />}
+        {page === 'versions' && <VersionHistoryPage lang={lang} onBack={() => replacePage('home')} />}
         </Suspense>
       </div>
-      {/* Footer — fixed position, show/hide on scroll */}
-      <Footer tx={tx} />
+      {/* Footer - fixed position, show/hide on scroll */}
+      <Footer tx={tx} onNav={onNav} />
       {editItem && <PriceEditModal item={editItem} tx={tx} onClose={() => setEditItem(null)} onSaved={handleItemSaved} />}
       {delistItem && <DelistModal item={delistItem} tx={tx} onClose={() => setDelistItem(null)} onDelisted={handleItemDelisted} />}
       {descEditItem && <DescEditModal item={descEditItem} tx={tx} onClose={() => setDescEditItem(null)} onSaved={handleItemSaved} />}
+      {/* Floating IM button */}
+      <ChatFAB tx={tx} />
     </div>
   );
 }
@@ -352,9 +474,11 @@ function App() {
 /* ── Root ── */
 function Root() {
   return (
-    <AuthProvider>
-      <App />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 

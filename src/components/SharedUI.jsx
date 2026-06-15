@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
-import { COND_CMAP } from '../i18n';
+import { COND_CMAP, getDefaultAvatar } from '../i18n';
+
+/* ── Tactile press behaviour for buttons (taste-skill: scale(0.97) on :active) ── */
+export const tactile = {
+  onMouseDown: (e) => { e.currentTarget.style.transform = 'scale(0.97)'; },
+  onMouseUp: (e) => { e.currentTarget.style.transform = ''; },
+  onMouseLeave: (e) => { e.currentTarget.style.transform = ''; },
+};
 
 /* ── Stars ── */
 export function Stars({ r, sz = 12 }) {
@@ -82,7 +89,7 @@ export function GhostBtn({ children, onClick, style }) {
     <button onClick={onClick} style={{
       padding: '11px 0', background: 'var(--s2)', border: '1px solid var(--bd)',
       borderRadius: '12px', fontSize: '14px', fontWeight: '600', color: 'var(--t2)',
-      cursor: 'pointer', width: '100%', transition: 'all 0.15s', ...style
+      cursor: 'pointer', width: '100%', transition: 'all 0.15s cubic-bezier(0.33, 1, 0.68, 1)', ...style
     }}
       onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--s3)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)'; e.currentTarget.style.color = 'var(--t1)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--s2)'; e.currentTarget.style.borderColor = 'var(--bd)'; e.currentTarget.style.color = 'var(--t2)'; }}
@@ -133,7 +140,7 @@ export function SafetyModal({ item, tx, onClose }) {
     <div onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} style={{
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
       zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '16px', animation: 'fadeIn 0.2s ease'
+      padding: '16px', animation: 'fadeIn 0.2s ease', cursor: 'pointer'
     }}>
       <div style={{
         background: '#151515', borderRadius: '20px', width: '100%', maxWidth: '460px',
@@ -203,10 +210,9 @@ export function SafetyModal({ item, tx, onClose }) {
                 <div style={{
                   width: '34px', height: '34px', borderRadius: '50%',
                   background: seller.c || seller.color || '#333', flexShrink: 0,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: '#fff', fontSize: '11px', fontWeight: '800'
+                  overflow: 'hidden'
                 }}>
-                  {seller.i || seller.initials || seller.name?.charAt(0) || '?'}
+                  <img src={getDefaultAvatar(seller.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 </div>
                 <div>
                   <div style={{ fontSize: '13px', fontWeight: '700', marginBottom: '2px' }}>{seller.name}</div>
@@ -251,8 +257,9 @@ export function SafetyModal({ item, tx, onClose }) {
               </PinkBtn>
             ) : (
               <button onClick={onClose}
+                {...tactile}
                 onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.2)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.12)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.12)'; e.currentTarget.style.transform = ''; }}
                 style={{
                 flex: 1, padding: '10px 0', background: 'rgba(255,0,144,0.12)',
                 border: '1px solid rgba(255,0,144,0.35)', borderRadius: '12px',

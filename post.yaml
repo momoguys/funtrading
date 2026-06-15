@@ -2,7 +2,7 @@
   - banner [ref=e4]:
     - generic [ref=e5]:
       - generic [ref=e7] [cursor=pointer]:
-        - generic [ref=e8]: FunTrading
+        - generic [ref=e8]: FunOshi
         - generic [ref=e9]: by FunFusion
       - generic [ref=e10]:
         - button "Browse" [ref=e11] [cursor=pointer]
@@ -380,7 +380,7 @@
               - generic [ref=e519]: NT$320
             - button "Contact Seller" [ref=e520] [cursor=pointer]
   - contentinfo [ref=e522]:
-    - generic [ref=e523]: © 2026 FunTrading
+    - generic [ref=e523]: © 2026 FunOshi
     - link "Terms" [ref=e524] [cursor=pointer]:
       - /url: "#"
     - link "Privacy" [ref=e525] [cursor=pointer]:

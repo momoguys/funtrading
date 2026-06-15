@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { api } from '../utils/api';
 import { useAuth } from '../utils/AuthContext';
+import Icon from './Icon';
 
 export default function ArchivePage({ tx, onView }) {
   const { user } = useAuth();
@@ -23,7 +24,7 @@ export default function ArchivePage({ tx, onView }) {
   }
 
   const formatDate = (dateStr) => {
-    if (!dateStr) return '—';
+    if (!dateStr) return '-';
     const d = new Date(dateStr);
     return d.toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' }) + ' ' +
            d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
@@ -32,7 +33,7 @@ export default function ArchivePage({ tx, onView }) {
   return (
     <div style={{ maxWidth: '960px', margin: '0 auto', padding: '28px 24px', animation: 'fadeIn 0.25s ease' }}>
       <div style={{ fontSize: '20px', fontWeight: '800', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <span>📦</span>
+        <span><Icon name="box" size={18} style={{ marginRight: 8 }} /></span>
         <span>{tx.statusDelisted || '已下架'}</span>
         <span style={{ fontSize: '13px', fontWeight: '500', color: 'var(--t3)', marginLeft: '4px' }}>({items.length})</span>
       </div>
@@ -41,12 +42,12 @@ export default function ArchivePage({ tx, onView }) {
         <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--t3)' }}>Loading...</div>
       ) : items.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--t3)' }}>
-          <div style={{ fontSize: '32px', marginBottom: '10px' }}>📭</div>
-          <div style={{ fontSize: '14px' }}>{tx.empty || '暂无下架商品'}</div>
+          <div style={{ marginBottom: '10px', opacity: 0.25 }}><Icon name="empty" size={32} /></div>
+          <div style={{ fontSize: '14px' }}>{tx.empty || '暫無下架商品'}</div>
         </div>
       ) : (
         <div style={{
-          background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '16px', overflow: 'hidden'
+          background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '14px', overflow: 'hidden'
         }}>
           {/* Table header */}
           <div style={{
@@ -56,8 +57,8 @@ export default function ArchivePage({ tx, onView }) {
             textTransform: 'uppercase', letterSpacing: '0.05em', background: 'rgba(255,255,255,0.02)'
           }}>
             <div>{tx.postTitle || '商品'}</div>
-            <div>{tx.sellerInfo || '发布者'}</div>
-            <div>{tx.delistAt ? '下架时间' : '下架时间'}</div>
+            <div>{tx.sellerInfo || '發布者'}</div>
+            <div>{tx.delistAt ? '下架時間' : '下架時間'}</div>
             <div>{tx.delistReasonLabel || '原因'}</div>
           </div>
 
@@ -85,7 +86,7 @@ export default function ArchivePage({ tx, onView }) {
                 }}>
                   {m.images && m.images.length > 0
                     ? <img src={m.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    : <span style={{ opacity: 0.3 }}>📦</span>
+                    : <span style={{ opacity: 0.3 }}><Icon name="box" size={14} /></span>
                   }
                 </div>
                 <div style={{ minWidth: 0 }}>
@@ -96,7 +97,7 @@ export default function ArchivePage({ tx, onView }) {
 
               {/* Seller */}
               <div style={{ fontSize: '12px', color: 'var(--t3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {m.seller?.name || '—'}
+                {m.seller?.name || '-'}
               </div>
 
               {/* Delist time */}
@@ -106,7 +107,7 @@ export default function ArchivePage({ tx, onView }) {
 
               {/* Reason */}
               <div style={{ fontSize: '11px', color: 'var(--t3)' }}>
-                {m.delistReason || '—'}
+                {m.delistReason || '-'}
               </div>
             </div>
           ))}

@@ -1,8 +1,8 @@
 #!/bin/bash
-# FunTrading 部署脚本 - 在阿里云服务器上执行
+# FunOshi 部署脚本 - 在阿里云服务器上执行
 set -e
 
-APP_DIR="/opt/funtrading"
+APP_DIR="/opt/funoshi"
 PORT=3001
 
 # ── 环境变量（首次部署时自动生成，已存在的不会被覆盖） ──
@@ -12,8 +12,13 @@ mkdir -p "$APP_DIR"
 if [ ! -f "$ENV_FILE" ]; then
   echo "==> 生成环境变量文件 $ENV_FILE"
   JWT_SECRET=$(openssl rand -hex 32)
-  ADMIN_USERNAME="${ADMIN_USERNAME:-yeezhang}"
-  ADMIN_PASSWORD_PLAIN="${ADMIN_PASSWORD_PLAIN:-asdf1234}"
+  ADMIN_USERNAME="${ADMIN_USERNAME:-}"
+  ADMIN_PASSWORD_PLAIN="${ADMIN_PASSWORD_PLAIN:-}"
+  if [ -z "$ADMIN_USERNAME" ] || [ -z "$ADMIN_PASSWORD_PLAIN" ]; then
+    echo "ERROR: ADMIN_USERNAME and ADMIN_PASSWORD_PLAIN environment variables must be set."
+    echo "Usage: ADMIN_USERNAME=admin ADMIN_PASSWORD_PLAIN=yourpass bash deploy.sh"
+    exit 1
+  fi
   # 使用 node 生成 bcrypt hash
   ADMIN_PASSWORD_HASH=$(node -e "
     const bcrypt = require('bcryptjs');
@@ -45,7 +50,7 @@ mkdir -p "$APP_DIR/public/uploads"
 
 echo "==> 3. 复制项目文件到 $APP_DIR"
 # 你需要先通过 scp 或 rsync 把整个项目上传到服务器，例如:
-# rsync -avz --exclude node_modules ./ user@server_ip:/opt/funtrading/
+# rsync -avz --exclude node_modules ./ user@server_ip:/opt/funoshi/
 # 或者直接在这个目录下解压 tar 包
 
 echo "==> 4. 安装依赖"
@@ -71,9 +76,9 @@ fi
 echo "==> 7. 配置 systemd 服务"
 # 读取环境变量文件
 source "$ENV_FILE" 2>/dev/null || true
-sudo tee /etc/systemd/system/funtrading.service > /dev/null <<EOF
+sudo tee /etc/systemd/system/funoshi.service > /dev/null <<EOF
 [Unit]
-Description=FunTrading App
+Description=FunOshi App
 After=network.target
 
 [Service]
@@ -96,12 +101,12 @@ EOF
 
 echo "==> 8. 启动服务"
 sudo systemctl daemon-reload
-sudo systemctl enable funtrading
-sudo systemctl restart funtrading
+sudo systemctl enable funoshi
+sudo systemctl restart funoshi
 
 echo "==> 9. 检查状态"
 sleep 2
-sudo systemctl status funtrading --no-pager || true
+sudo systemctl status funoshi --no-pager || true
 
 echo ""
 echo "============================================"
@@ -111,9 +116,9 @@ echo ""
 echo "⚠️  重要：请编辑 $ENV_FILE 修改默认配置:"
 echo "    ADMIN_PASSWORD — 使用更安全的密码（当前为默认值）"
 echo "    CORS_ORIGINS   — 改为你的域名（如 https://www.yourdomain.com）"
-echo "    修改后执行: sudo systemctl restart funtrading"
+echo "    修改后执行: sudo systemctl restart funoshi"
 echo ""
 echo "常用命令:"
-echo "  查看日志: sudo journalctl -u funtrading -f"
-echo "  重启服务: sudo systemctl restart funtrading"
-echo "  停止服务: sudo systemctl stop funtrading"
+echo "  查看日志: sudo journalctl -u funoshi -f"
+echo "  重启服务: sudo systemctl restart funoshi"
+echo "  停止服务: sudo systemctl stop funoshi"

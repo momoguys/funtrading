@@ -7,16 +7,123 @@ const rateLimit = require('express-rate-limit');
 const cookieParser = require('cookie-parser');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const multer = require('multer');
 const sharp = require('sharp');
 const bcrypt = require('bcryptjs');
-const { getDb, runAndSave, getOne, getAll, runInsert } = require('./db');
-const { generateToken, authMiddleware } = require('./auth');
+const { getDb, runAndSave, getOne, getAll, runInsert, generateShareCode } = require('./db');
+const { generateToken, authMiddleware, revokeUserTokens } = require('./auth');
 const { setupAdminRoutes } = require('./admin');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const BCRYPT_ROUNDS = 12;
+
+// ── Sanitization utilities ──
+function stripHtml(str) {
+  if (typeof str !== 'string') return '';
+  return str.replace(/<[^>]*>/g, '').trim();
+}
+function sanitizeText(str, maxLen) {
+  if (typeof str !== 'string') return '';
+  return stripHtml(str).slice(0, maxLen || Infinity);
+}
+function sanitizeHtml(str) {
+  if (typeof str !== 'string') return '';
+  return stripHtml(str)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// ── CSRF Protection ──
+function generateCsrfToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+function setCsrfCookie(res) {
+  const token = generateCsrfToken();
+  res.cookie('csrf_token', token, {
+    httpOnly: false,
+    secure: IS_PRODUCTION,
+    sameSite: 'strict',
+    maxAge: 8 * 60 * 60 * 1000 // 8 hours, matches typical session
+  });
+  return token;
+}
+function csrfMiddleware(req, res, next) {
+  // Only validate mutating methods
+  const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
+  if (safeMethods.includes(req.method)) return next();
+  // Skip for WebSocket upgrade
+  if (req.headers.upgrade) return next();
+  // Exempt auth entry points (no cookie yet for new users) and logout (safe)
+  const exemptPaths = ['/api/auth/register', '/api/auth/login', '/api/admin/login', '/api/auth/logout'];
+  if (exemptPaths.includes(req.path)) return next();
+  // Admin routes use their own admin_token cookie; skip CSRF for all admin endpoints
+  if (req.path.startsWith('/api/admin/')) return next();
+  const cookieToken = req.cookies?.csrf_token;
+  const headerToken = req.headers['x-csrf-token'];
+  if (!cookieToken || !headerToken || cookieToken !== headerToken) {
+    return res.status(403).json({ error: 'CSRF validation failed' });
+  }
+  next();
+}
+
+// ── Brute Force Protection (per-account lockout) ──
+const loginAttempts = new Map(); // email -> { count, lockUntil }
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_MINUTES = 15;
+function checkLoginLockout(email) {
+  const record = loginAttempts.get(email);
+  if (!record) return false;
+  if (record.lockUntil && Date.now() < record.lockUntil) {
+    return true; // still locked
+  }
+  if (record.lockUntil && Date.now() >= record.lockUntil) {
+    loginAttempts.delete(email); // lock expired, clear
+    return false;
+  }
+  return false;
+}
+function recordLoginFailure(email) {
+  const record = loginAttempts.get(email) || { count: 0, lockUntil: null };
+  record.count++;
+  if (record.count >= MAX_LOGIN_ATTEMPTS) {
+    record.lockUntil = Date.now() + LOCKOUT_MINUTES * 60 * 1000;
+  }
+  loginAttempts.set(email, record);
+}
+function clearLoginAttempts(email) {
+  loginAttempts.delete(email);
+}
+
+// ── Real MIME type detection via magic bytes ──
+const MAGIC_BYTES = {
+  'ffd8ff': 'image/jpeg',
+  '89504e47': 'image/png',
+  '47494638': 'image/gif',
+  '52494646': 'image/webp', // RIFF....WEBP
+  '424d': 'image/bmp',
+};
+function detectRealMime(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(12);
+    fs.readSync(fd, buf, 0, 12, 0);
+    fs.closeSync(fd);
+    const hex = buf.toString('hex').toLowerCase();
+    for (const [sig, mime] of Object.entries(MAGIC_BYTES)) {
+      if (hex.startsWith(sig)) return mime;
+    }
+    // Check webp more carefully (RIFF????WEBP)
+    if (hex.startsWith('52494646') && hex.includes('57454250')) return 'image/webp';
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 // ── Security Middleware ──
 const isProduction = IS_PRODUCTION;
@@ -53,6 +160,9 @@ app.use(cors({ origin: allowedOrigins, credentials: true }));
 // Body parser with size limit
 app.use(express.json({ limit: '1mb' }));
 
+// CSRF protection for all mutating requests
+app.use(csrfMiddleware);
+
 // ── Rate Limiting ──
 // Global rate limiter — skip for local dev / localhost
 const globalLimiter = rateLimit({
@@ -86,7 +196,7 @@ setupAdminRoutes(app);
 // Serve uploaded files (primary: server writes here)
 const uploadsDir = path.join(__dirname, '..', 'public', 'uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-app.use('/uploads', express.static(uploadsDir));
+app.use('/uploads', express.static(uploadsDir, { maxAge: IS_PRODUCTION ? '30d' : '0', etag: true }));
 
 // Also serve static assets from the original uploads folder
 const origUploads = path.join(__dirname, '..', 'uploads');
@@ -97,7 +207,7 @@ if (fs.existsSync(origUploads)) {
 // Serve built frontend (dist/) for production
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
+  app.use(express.static(distDir, { maxAge: IS_PRODUCTION ? '7d' : '0', etag: true }));
   app.get('/admin', (req, res) => {
     const adminHtml = path.join(distDir, 'admin.html');
     if (fs.existsSync(adminHtml)) {
@@ -139,6 +249,12 @@ const upload = multer({
 
 // Image normalization: resize + compress uploaded images
 async function normalizeImage(filePath, maxDim = 1200, quality = 80) {
+  // Verify file is a real image by magic bytes (not just MIME header)
+  const realMime = detectRealMime(filePath);
+  if (!realMime) {
+    try { fs.unlinkSync(filePath); } catch {}
+    throw new Error('File is not a valid image (magic byte check failed)');
+  }
   const metadata = await sharp(filePath).metadata();
   const needsResize = metadata.width > maxDim || metadata.height > maxDim;
   const pipeline = sharp(filePath);
@@ -160,13 +276,37 @@ async function normalizeImage(filePath, maxDim = 1200, quality = 80) {
 
 app.post('/api/auth/register', (req, res) => {
   try {
-    const { email, username, password, region } = req.body;
+    let { email, username, password, region } = req.body;
     if (!email || !username || !password) return res.status(400).json({ error: 'Missing required fields' });
+
+    // Sanitize inputs
+    email = sanitizeText(email, 255);
+    username = sanitizeText(username, 30);
+    region = sanitizeText(region, 50);
+
+    // Validate password strength
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    }
+    if (password.length > 128) {
+      return res.status(400).json({ error: 'Password too long (max 128 characters)' });
+    }
+    const hasUpper = /[A-Z]/.test(password);
+    const hasLower = /[a-z]/.test(password);
+    const hasDigit = /[0-9]/.test(password);
+    const hasSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/.test(password);
+    if (!hasUpper || !hasLower || !hasDigit || !hasSpecial) {
+      return res.status(400).json({ error: 'Password must contain uppercase, lowercase, digits and special characters' });
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Invalid email address' });
+    }
 
     const existing = getOne('SELECT id FROM users WHERE email = ?', [email]);
     if (existing) return res.status(400).json({ error: 'Email already registered' });
 
-    const hash = bcrypt.hashSync(password, 10);
+    const hash = bcrypt.hashSync(password, BCRYPT_ROUNDS);
     const colors = ['#e056a0', '#8b5cf6', '#10b981', '#f59e0b', '#3b82f6', '#06b6d4', '#ec4899', '#a78bfa'];
     const color = colors[Math.floor(Math.random() * colors.length)];
 
@@ -178,17 +318,18 @@ app.post('/api/auth/register', (req, res) => {
     const uid = `UID${String(id).padStart(6, '0')}`;
     runAndSave('UPDATE users SET uid = ? WHERE id = ?', [uid, id]);
     const user = getOne('SELECT * FROM users WHERE id = ?', [id]);
-    const token = generateToken(user.id);
-    const u = formatUser(user);
+    const token = generateToken(user.id, user.token_version || 0);
+    const u = formatUser(user, true);
     
     res.cookie('ft_token', token, {
       httpOnly: true,
       secure: IS_PRODUCTION,
-      sameSite: 'lax',
+      sameSite: 'strict',
       maxAge: 7 * 24 * 60 * 60 * 1000
     });
+    const csrfToken = setCsrfCookie(res);
     
-    res.json({ user: u });
+    res.json({ user: u, csrfToken });
   } catch (e) {
     console.error('Register error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -198,20 +339,40 @@ app.post('/api/auth/register', (req, res) => {
 app.post('/api/auth/login', (req, res) => {
   try {
     const { email, password } = req.body;
+    if (!email || !password) return res.status(401).json({ error: 'Invalid email or password' });
+
+    // Check brute-force lockout
+    if (checkLoginLockout(email)) {
+      const record = loginAttempts.get(email);
+      const remaining = Math.ceil((record.lockUntil - Date.now()) / 60000);
+      return res.status(429).json({ error: `Account locked. Try again in ${remaining} minute(s).` });
+    }
+
     const user = getOne('SELECT * FROM users WHERE email = ?', [email]);
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+      recordLoginFailure(email);
       return res.status(401).json({ error: 'Invalid email or password' });
     }
-    const token = generateToken(user.id);
+
+    // Check if user is banned
+    if (user.banned) {
+      return res.status(403).json({ error: 'Account has been suspended.' });
+    }
+
+    // Successful login — clear attempts
+    clearLoginAttempts(email);
+
+    const token = generateToken(user.id, user.token_version || 0);
     
     res.cookie('ft_token', token, {
       httpOnly: true,
       secure: IS_PRODUCTION,
-      sameSite: 'lax',
+      sameSite: 'strict',
       maxAge: 7 * 24 * 60 * 60 * 1000
     });
+    const csrfToken = setCsrfCookie(res);
     
-    res.json({ user: formatUser(user) });
+    res.json({ user: formatUser(user, true), csrfToken });
   } catch (e) {
     console.error('Login error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -220,13 +381,38 @@ app.post('/api/auth/login', (req, res) => {
 
 app.post('/api/auth/logout', (req, res) => {
   res.clearCookie('ft_token');
+  res.clearCookie('csrf_token');
   res.json({ success: true });
+});
+
+// Password change — revokes all existing tokens via token_version increment
+app.put('/api/auth/password', authMiddleware, (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current and new password required' });
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'New password must be 8-128 characters' });
+    }
+    const user = getOne('SELECT * FROM users WHERE id = ?', [req.userId]);
+    if (!user || !bcrypt.compareSync(currentPassword, user.password_hash)) {
+      return res.status(401).json({ error: 'Current password is incorrect' });
+    }
+    const newHash = bcrypt.hashSync(newPassword, BCRYPT_ROUNDS);
+    revokeUserTokens(req.userId);
+    runAndSave('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', [newHash, req.userId]);
+    res.json({ success: true, message: 'Password changed. All other sessions have been revoked.' });
+  } catch (e) {
+    console.error('Password change error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
 });
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
   const user = getOne('SELECT * FROM users WHERE id = ?', [req.userId]);
   if (!user) return res.status(404).json({ error: 'User not found' });
-  res.json({ user: formatUser(user) });
+  res.json({ user: formatUser(user, true) });
 });
 
 // Check if user has at least one social contact
@@ -243,7 +429,15 @@ app.put('/api/auth/profile', authMiddleware, (req, res) => {
     const currentUser = getOne('SELECT username, name_updated_at FROM users WHERE id = ?', [req.userId]);
     if (!currentUser) return res.status(404).json({ error: 'User not found' });
 
-    if (name && name !== currentUser.username) {
+    // Sanitize inputs
+    const safeName = name ? sanitizeText(name, 30) : null;
+    const safeBio = bio ? sanitizeText(bio, 300) : '';
+    const safeFb = fb ? sanitizeText(fb, 200) : '';
+    const safeLine = line ? sanitizeText(line, 100) : '';
+    const safeIg = ig ? sanitizeText(ig, 100) : '';
+    const safeTg = tg ? sanitizeText(tg, 100) : '';
+
+    if (safeName && safeName !== currentUser.username) {
       const lastUpdate = currentUser.name_updated_at ? new Date(currentUser.name_updated_at) : null;
       const now = new Date();
       const thirtyDays = 30 * 24 * 60 * 60 * 1000;
@@ -253,14 +447,14 @@ app.put('/api/auth/profile', authMiddleware, (req, res) => {
       }
     }
 
-    const nameUpdatedAt = (name && name !== currentUser.username) ? new Date().toISOString() : currentUser.name_updated_at;
+    const nameUpdatedAt = (safeName && safeName !== currentUser.username) ? new Date().toISOString() : currentUser.name_updated_at;
 
     runAndSave(
       'UPDATE users SET username = ?, bio = ?, fb = ?, line = ?, ig = ?, tg = ?, name_updated_at = ? WHERE id = ?',
-      [name || currentUser.username, bio || '', fb || '', line || '', ig || '', tg || '', nameUpdatedAt, req.userId]
+      [safeName || currentUser.username, safeBio, safeFb, safeLine, safeIg, safeTg, nameUpdatedAt, req.userId]
     );
     const user = getOne('SELECT * FROM users WHERE id = ?', [req.userId]);
-    res.json({ user: formatUser(user) });
+    res.json({ user: formatUser(user, true) });
   } catch (e) {
     console.error('Update profile error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -283,7 +477,17 @@ app.post('/api/auth/avatar', authMiddleware, upload.single('avatar'), async (req
 
 app.get('/api/items', (req, res) => {
   try {
-    const { type, search, seller_id, status, category, ip } = req.query;
+    const { type, search, seller_id, status, category, ip, page = 1, limit = 20,
+            priceMin, priceMax, since, tag, city, sort } = req.query;
+    const pageNum = parseInt(page) || 1;
+    let limitNum = parseInt(limit) || 20;
+    // Enforce limits: max 100 items per page, max page 1000
+    if (limitNum > 100) limitNum = 100;
+    if (pageNum > 1000) return res.status(400).json({ error: 'Page number too large' });
+    const offset = (pageNum - 1) * limitNum;
+    // Sanitize search string: max 100 chars
+    const sanitizedSearch = search ? String(search).slice(0, 100) : null;
+    
     let query = `
       SELECT i.*, u.username as seller_name, u.uid as seller_uid, u.color as seller_color, u.rating as seller_rating, 
              u.review_count as seller_review_count, u.verified as seller_verified,
@@ -298,10 +502,65 @@ app.get('/api/items', (req, res) => {
       query += " AND i.status = 'active'";
     }
     if (type) { query += ' AND i.type = ?'; params.push(type); }
-    if (category) { query += ' AND i.category_slug = ?'; params.push(category); }
-    if (ip) { query += ' AND i.ip_slug = ?'; params.push(ip); }
-    if (search) {
-      const s = `%${search}%`;
+    if (category) {
+      // Support parent categories: include all child categories too
+      query += ' AND i.category_slug IN (SELECT slug FROM categories WHERE slug = ? OR parent = ?)';
+      params.push(category, category);
+    }
+    if (ip) {
+      const ips = String(ip).split(',').map(s => s.trim()).filter(Boolean);
+      if (ips.length > 0) {
+        const ipClauses = ips.map(() => 'i.ip_slug = ?').join(' OR ');
+        query += ` AND (${ipClauses})`;
+        ips.forEach(s => params.push(s));
+      }
+    }
+    
+    // ── Price range ──
+    if (priceMin) {
+      query += ' AND CAST(i.price_value AS REAL) >= ?';
+      params.push(parseFloat(priceMin));
+    }
+    if (priceMax) {
+      query += ' AND CAST(i.price_value AS REAL) <= ?';
+      params.push(parseFloat(priceMax));
+    }
+    
+    // ── Time filter ──
+    if (since) {
+      const now = new Date();
+      let sinceDate;
+      if (since === 'today') {
+        sinceDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      } else if (since === '3days') {
+        sinceDate = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+      } else if (since === '7days') {
+        sinceDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      }
+      if (sinceDate) {
+        query += ' AND i.created_at >= ?';
+        params.push(sinceDate.toISOString());
+      }
+    }
+    
+    // ── City filter ──
+    if (city) {
+      query += ' AND i.city = ?';
+      params.push(city);
+    }
+    
+    // ── Tag filter (comma-separated) ──
+    if (tag) {
+      const tags = tag.split(',').map(t => t.trim()).filter(Boolean);
+      if (tags.length > 0) {
+        const tagClauses = tags.map(() => 'i.tag_slugs LIKE ?').join(' OR ');
+        query += ` AND (${tagClauses})`;
+        tags.forEach(t => params.push(`%"${t}"%`));
+      }
+    }
+    
+    if (sanitizedSearch) {
+      const s = `%${sanitizedSearch}%`;
       query += ` AND (
         i.title LIKE ? OR i.series LIKE ? OR i.pid LIKE ? OR i.description LIKE ?
         OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i."condition" LIKE ?
@@ -335,10 +594,80 @@ app.get('/api/items', (req, res) => {
       }
     }
     if (seller_id) { query += ' AND i.seller_id = ?'; params.push(seller_id); }
-    query += ' ORDER BY i.created_at DESC';
+    
+    // ── Sort ──
+    const sortNum = parseInt(sort) || 0;
+    if (sortNum === 4) {
+      query += ' ORDER BY RANDOM()';
+    } else if (sortNum === 1) {
+      query += ' ORDER BY CAST(i.price_value AS REAL) ASC, i.created_at DESC';
+    } else if (sortNum === 2) {
+      query += ' ORDER BY CAST(i.price_value AS REAL) DESC, i.created_at DESC';
+    } else if (sortNum === 3) {
+      query += ' ORDER BY u.rating DESC, i.created_at DESC';
+    } else {
+      query += ' ORDER BY i.created_at DESC';
+    }
+    
+    // Build the same WHERE conditions for COUNT query
+    const buildCountConditions = () => {
+      let cq = '';
+      const cp = [];
+      if (status) { cq += ' AND i.status = ?'; cp.push(status); }
+      else if (!seller_id) { cq += " AND i.status = 'active'"; }
+      if (type) { cq += ' AND i.type = ?'; cp.push(type); }
+      if (category) {
+        cq += ' AND i.category_slug IN (SELECT slug FROM categories WHERE slug = ? OR parent = ?)';
+        cp.push(category, category);
+      }
+      if (ip) { cq += ' AND i.ip_slug = ?'; cp.push(ip); }
+      if (priceMin) { cq += ' AND CAST(i.price_value AS REAL) >= ?'; cp.push(parseFloat(priceMin)); }
+      if (priceMax) { cq += ' AND CAST(i.price_value AS REAL) <= ?'; cp.push(parseFloat(priceMax)); }
+      if (since) {
+        const now = new Date();
+        let sinceDate;
+        if (since === 'today') sinceDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        else if (since === '3days') sinceDate = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+        else if (since === '7days') sinceDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        if (sinceDate) { cq += ' AND i.created_at >= ?'; cp.push(sinceDate.toISOString()); }
+      }
+      if (city) { cq += ' AND i.city = ?'; cp.push(city); }
+      if (tag) {
+        const tags = tag.split(',').map(t => t.trim()).filter(Boolean);
+        if (tags.length > 0) {
+          cq += ' AND (' + tags.map(() => 'i.tag_slugs LIKE ?').join(' OR ') + ')';
+          tags.forEach(t => cp.push(`%"${t}"%`));
+        }
+      }
+      if (sanitizedSearch) {
+        const s = `%${sanitizedSearch}%`;
+        cq += ` AND (i.title LIKE ? OR i.series LIKE ? OR i.pid LIKE ? OR i.description LIKE ? OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i."condition" LIKE ?)`;
+        cp.push(s, s, s, s, s, s, s, s);
+      }
+      if (seller_id) { cq += ' AND i.seller_id = ?'; cp.push(seller_id); }
+      return { cq, cp };
+    };
+    const { cq: countWhere, cp: countParams } = buildCountConditions();
+    const countResult = getOne(
+      `SELECT COUNT(*) as total FROM items i JOIN users u ON i.seller_id = u.id WHERE 1=1${countWhere}`,
+      countParams
+    );
+    const total = countResult ? countResult.total : 0;
+    
+    // 添加分页
+    query += ' LIMIT ? OFFSET ?';
+    params.push(limitNum, offset);
 
     const rows = getAll(query, params);
-    res.json({ items: rows.map(formatItem) });
+    res.json({ 
+      items: rows.map(formatItem),
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total: total,
+        totalPages: Math.ceil(total / limitNum)
+      }
+    });
   } catch (e) {
     console.error('Get items error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -386,6 +715,14 @@ app.post('/api/items', authMiddleware, async (req, res) => {
             categorySlug, ipSlug, characterSlug, officiality, conditionKey, tagSlugs,
             batch, mode, comboItems } = body;
 
+    // Sanitize text inputs
+    body.title = sanitizeText(body.title, 80);
+    body.desc = sanitizeText(body.desc, 1000);
+    body.series = sanitizeText(body.series, 50);
+    body.character = sanitizeText(body.character, 50);
+    body.city = sanitizeText(body.city, 100);
+    body.address = sanitizeText(body.address, 200);
+
     // Detect mode: 'combo' = multi-product combo, 'batch' = multi-item batch, 'single' = default
     const effectiveMode = mode || (batch && Array.isArray(batch) ? 'batch' : 'single');
 
@@ -420,7 +757,8 @@ app.post('/api/items', authMiddleware, async (req, res) => {
              categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', ci.conditionKey || conditionKey || '', JSON.stringify(tagSlugs || []), body.city || '', body.address || '', body.payMethod || '', groupId, 1]
           );
           const pid = `PID${String(id).padStart(6, '0')}`;
-          runAndSave('UPDATE items SET pid = ? WHERE id = ?', [pid, id]);
+          const shareCode = generateShareCode();
+          runAndSave('UPDATE items SET pid = ?, share_code = ? WHERE id = ?', [pid, shareCode, id]);
           createdItems.push(id);
         }
         db.exec('COMMIT');
@@ -466,7 +804,8 @@ app.post('/api/items', authMiddleware, async (req, res) => {
              categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', vCondKey, JSON.stringify(tagSlugs || []), body.city || '', body.address || '', body.payMethod || '', groupId, 0]
           );
           const pid = `PID${String(id).padStart(6, '0')}`;
-          runAndSave('UPDATE items SET pid = ? WHERE id = ?', [pid, id]);
+          const shareCode = generateShareCode();
+          runAndSave('UPDATE items SET pid = ?, share_code = ? WHERE id = ?', [pid, shareCode, id]);
           createdItems.push(id);
         }
         db.exec('COMMIT');
@@ -496,7 +835,8 @@ app.post('/api/items', authMiddleware, async (req, res) => {
       insertValues
     );
     const pid = `PID${String(id).padStart(6, '0')}`;
-    runAndSave('UPDATE items SET pid = ? WHERE id = ?', [pid, id]);
+    const shareCode = generateShareCode();
+    runAndSave('UPDATE items SET pid = ?, share_code = ? WHERE id = ?', [pid, shareCode, id]);
     runAndSave('UPDATE daily_usage SET post_count = post_count + 1 WHERE user_id = ? AND usage_date = ?', [req.userId, today]);
     const item = getOne('SELECT * FROM items WHERE id = ?', [id]);
     res.status(201).json({ item: formatItem(item) });
@@ -515,8 +855,14 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
       return res.status(400).json({ error: 'Cannot edit a delisted item' });
     }
 
-    const { type, series, character, title, desc, tags, condition, price, currency, priceValue, delivery, quantity, gradient,
+    let { type, series, character, title, desc, tags, condition, price, currency, priceValue, delivery, quantity, gradient,
             categorySlug, ipSlug, characterSlug, officiality, conditionKey, tagSlugs } = req.body;
+
+    // Sanitize text inputs (only if provided)
+    if (title !== undefined) title = sanitizeText(title, 80);
+    if (desc !== undefined) desc = sanitizeText(desc, 1000);
+    if (series !== undefined) series = sanitizeText(series, 50);
+    if (character !== undefined) character = sanitizeText(character, 50);
     const now = new Date().toISOString();
 
     const trackChange = (fieldName, oldVal, newVal) => {
@@ -584,6 +930,21 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
   }
 });
 
+app.post('/api/items/:id/refresh', authMiddleware, (req, res) => {
+  try {
+    const item = getOne('SELECT * FROM items WHERE id = ? AND seller_id = ?', [req.params.id, req.userId]);
+    if (!item) return res.status(403).json({ error: 'Not your item' });
+    if (item.status === 'delisted') return res.status(400).json({ error: 'Cannot refresh a delisted item' });
+    const now = new Date().toISOString();
+    runAndSave('UPDATE items SET refreshed_at = ?, last_modified_at = ? WHERE id = ?', [now, now, req.params.id]);
+    const updated = getOne('SELECT * FROM items WHERE id = ?', [req.params.id]);
+    res.json({ item: formatItem(updated) });
+  } catch (e) {
+    console.error('Refresh item error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 app.delete('/api/items/:id', authMiddleware, (req, res) => {
   try {
     const item = getOne('SELECT * FROM items WHERE id = ? AND seller_id = ?', [req.params.id, req.userId]);
@@ -620,6 +981,46 @@ app.patch('/api/items/:id/status', authMiddleware, (req, res) => {
     res.json({ item: formatItem(updated) });
   } catch (e) {
     console.error('Update item status error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Lookup item by share_code (encrypted direct link — unguessable)
+app.get('/api/items/by-code/:code', (req, res) => {
+  try {
+    const row = getOne(`
+      SELECT i.*, u.username as seller_name, u.uid as seller_uid, u.color as seller_color, u.rating as seller_rating,
+        u.verified as seller_verified, u.review_count as seller_review_count
+      FROM items i
+      LEFT JOIN users u ON i.seller_id = u.id
+      WHERE i.share_code = ? AND i.status != 'delisted'
+    `, [req.params.code]);
+    if (!row) return res.status(404).json({ error: 'Item not found' });
+    res.json({ item: formatItem(row) });
+  } catch (e) {
+    console.error('lookup by share_code error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Get group items (items in the same combo/group)
+app.get('/api/items/:id/group', (req, res) => {
+  try {
+    const item = getOne('SELECT group_id FROM items WHERE id = ?', [req.params.id]);
+    if (!item || !item.group_id) {
+      return res.json({ items: [] });
+    }
+    const rows = getAll(`
+      SELECT i.*, u.username as seller_name, u.uid as seller_uid, u.color as seller_color, u.rating as seller_rating,
+        u.verified as seller_verified, u.review_count as seller_review_count
+      FROM items i
+      LEFT JOIN users u ON i.seller_id = u.id
+      WHERE i.group_id = ? AND i.id != ? AND i.status != 'delisted'
+      ORDER BY i.id ASC
+    `, [item.group_id, req.params.id]);
+    res.json({ items: rows.map(formatItem) });
+  } catch (e) {
+    console.error('getItemGroup error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -667,9 +1068,19 @@ app.post('/api/items/:id/images', authMiddleware, upload.single('image'), async 
 
 app.get('/api/users/:id', (req, res) => {
   try {
-    const user = getOne('SELECT id, username, region, bio, avatar, color, verified, rating, review_count, fb, line, ig, tg, created_at FROM users WHERE id = ?', [req.params.id]);
+    const user = getOne('SELECT id, uid, email, username, region, bio, avatar, color, verified, rating, review_count, fb, line, ig, tg, created_at, name_updated_at FROM users WHERE id = ?', [req.params.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
-    res.json({ user: formatUser(user) });
+    // Determine if requester is the owner (via token) or admin
+    let isOwner = false;
+    try {
+      const token = req.cookies?.ft_token || (req.headers.authorization || '').replace('Bearer ', '');
+      if (token) {
+        const jwt = require('jsonwebtoken');
+        const payload = jwt.verify(token, process.env.JWT_SECRET);
+        isOwner = payload.userId === user.id;
+      }
+    } catch { /* anonymous — hide private fields */ }
+    res.json({ user: formatUser(user, isOwner) });
   } catch (e) {
     console.error('Get user error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -678,6 +1089,19 @@ app.get('/api/users/:id', (req, res) => {
 
 app.get('/api/users/:id/items', (req, res) => {
   try {
+    const { page = 1, limit = 50 } = req.query;
+    const pageNum = parseInt(page) || 1;
+    let limitNum = parseInt(limit) || 50;
+    if (limitNum > 100) limitNum = 100;
+    if (pageNum > 1000) return res.status(400).json({ error: 'Page number too large' });
+    const offset = (pageNum - 1) * limitNum;
+    
+    const countRow = getOne(
+      'SELECT COUNT(*) as total FROM items i JOIN users u ON i.seller_id = u.id WHERE i.seller_id = ?',
+      [req.params.id]
+    );
+    const total = countRow ? countRow.total : 0;
+    
     const rows = getAll(`
       SELECT i.*, u.username as seller_name, u.uid as seller_uid, u.color as seller_color, u.rating as seller_rating,
              u.review_count as seller_review_count, u.verified as seller_verified,
@@ -685,8 +1109,17 @@ app.get('/api/users/:id/items', (req, res) => {
       FROM items i JOIN users u ON i.seller_id = u.id
       WHERE i.seller_id = ?
       ORDER BY i.created_at DESC
-    `, [req.params.id]);
-    res.json({ items: rows.map(formatItem) });
+      LIMIT ? OFFSET ?
+    `, [req.params.id, limitNum, offset]);
+    res.json({ 
+      items: rows.map(formatItem),
+      pagination: {
+        page: pageNum,
+        limit: limitNum,
+        total: total,
+        totalPages: Math.ceil(total / limitNum)
+      }
+    });
   } catch (e) {
     console.error('Get user items error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -711,11 +1144,12 @@ app.post('/api/reviews', authMiddleware, (req, res) => {
     if (!sellerId || !rating) return res.status(400).json({ error: 'Missing required fields' });
     if (req.userId === sellerId) return res.status(400).json({ error: 'Cannot review yourself' });
 
+    const safeComment = sanitizeHtml((comment || '').slice(0, 500));
     const now = new Date().toISOString();
     const reviewer = getOne('SELECT username FROM users WHERE id = ?', [req.userId]);
     runAndSave(
       'INSERT INTO reviews (seller_id, reviewer_id, reviewer_name, rating, comment, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [sellerId, req.userId, reviewer.username, rating, comment || '', now]
+      [sellerId, req.userId, reviewer.username, rating, safeComment, now]
     );
 
     const stats = getOne('SELECT AVG(rating) as avg, COUNT(*) as count FROM reviews WHERE seller_id = ?', [sellerId]);
@@ -732,24 +1166,26 @@ app.post('/api/reviews', authMiddleware, (req, res) => {
 
 // ─── HELPERS ───────────────────────────────────────────────────────────────
 
-function formatUser(u) {
-  return {
-    id: u.id, uid: u.uid || '', email: u.email, name: u.username, region: u.region, bio: u.bio || '',
+function formatUser(u, includePrivate = false) {
+  const base = {
+    id: u.id, uid: u.uid || '', email: includePrivate ? u.email : '', name: u.username, region: u.region, bio: includePrivate ? (u.bio || '') : '',
     avatar: u.avatar || '', color: u.color, verified: !!u.verified,
     rating: u.rating || 0, reviewCount: u.review_count || 0,
-    fb: u.fb || '', line: u.line || '', ig: u.ig || '', tg: u.tg || '',
+    fb: includePrivate ? (u.fb || '') : '', line: includePrivate ? (u.line || '') : '', ig: includePrivate ? (u.ig || '') : '', tg: includePrivate ? (u.tg || '') : '',
     i: u.username ? u.username.charAt(0).toUpperCase() : '?',
     initials: u.username ? u.username.charAt(0).toUpperCase() : '?',
     createdAt: u.created_at,
     since: u.created_at ? u.created_at.slice(0, 7) : '',
     nameUpdatedAt: u.name_updated_at || '',
   };
+  return base;
 }
 
 function formatItem(row) {
   return {
     id: row.id,
     pid: row.pid || '',
+    shareCode: row.share_code || '',
     sellerId: row.seller_id,
     type: row.type,
     series: row.series,
@@ -773,6 +1209,7 @@ function formatItem(row) {
     delistAt: row.delist_at || '',
     createdAt: row.created_at,
     lastModifiedAt: row.last_modified_at || '',
+    refreshedAt: row.refreshed_at || '',
     categorySlug: row.category_slug || '',
     ipSlug: row.ip_slug || '',
     characterSlug: row.character_slug || '',
@@ -863,6 +1300,16 @@ app.get('/api/tags', (req, res) => {
     }))});
   } catch (e) {
     console.error('Get tags error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/cities', (req, res) => {
+  try {
+    const cities = getAll("SELECT DISTINCT city FROM items WHERE city != '' AND status = 'active' ORDER BY city");
+    res.json({ cities: cities.map(c => c.city) });
+  } catch (e) {
+    console.error('Get cities error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -965,7 +1412,7 @@ app.get('/api/items/:id/comments', (req, res) => {
 app.post('/api/items/:id/comments', authMiddleware, (req, res) => {
   try {
     const { content, parentId } = req.body;
-    const text = (content || '').trim();
+    const text = sanitizeHtml((content || '').trim());
     const maxLen = parentId ? 100 : 500;
     if (!text || text.length > maxLen) {
       return res.status(400).json({ error: text ? `Comment too long (max ${maxLen} chars)` : 'Content required' });
@@ -1030,7 +1477,7 @@ app.delete('/api/comments/:id', authMiddleware, (req, res) => {
 app.post('/api/messages', authMiddleware, (req, res) => {
   try {
     const { to, content } = req.body;
-    const text = String(content || '').trim().slice(0, 500);
+    const text = sanitizeHtml(String(content || '').trim()).slice(0, 500);
     if (!to || !text) return res.status(400).json({ error: 'Invalid request' });
 
     const now = new Date().toISOString();
@@ -1205,18 +1652,55 @@ getDb().then(() => {
     return match ? match.slice(name.length + 1) : null;
   }
 
+  // JWT_SECRET must be set via environment variable
+  const JWT_SECRET = process.env.JWT_SECRET;
+  if (!JWT_SECRET) {
+    console.error('FATAL: JWT_SECRET environment variable is required for WebSocket server');
+    process.exit(1);
+  }
+
   wss.on('connection', (ws, req) => {
     let userId = null;
+    let authenticated = false;
+    let authTimer = null;
+
+    // Set a 10-second authentication deadline
+    authTimer = setTimeout(() => {
+      if (!authenticated) {
+        try { ws.send(JSON.stringify({ type: 'auth_err', error: 'Authentication timeout' })); } catch {}
+        try { ws.close(4001, 'Authentication required'); } catch {}
+      }
+    }, 10000);
+
+    function tryAuth(token) {
+      try {
+        const jwt = require('jsonwebtoken');
+        const payload = jwt.verify(token, JWT_SECRET);
+        // Verify token_version is still valid and user is not banned
+        const user = getOne('SELECT token_version, banned FROM users WHERE id = ?', [payload.userId]);
+        if (!user || user.token_version !== payload.tokenVersion) {
+          return false;
+        }
+        if (user.banned) {
+          ws.send(JSON.stringify({ type: 'auth_err', error: 'Account suspended' }));
+          ws.close(4003, 'Account suspended');
+          return false;
+        }
+        userId = payload.userId;
+        clients.set(userId, ws);
+        authenticated = true;
+        if (authTimer) { clearTimeout(authTimer); authTimer = null; }
+        ws.send(JSON.stringify({ type: 'auth_ok', userId }));
+        return true;
+      } catch {
+        return false;
+      }
+    }
 
     try {
       const token = getCookieFromHeader(req.headers.cookie, 'ft_token');
       if (token) {
-        const jwt = require('jsonwebtoken');
-        const JWT_SECRET = process.env.JWT_SECRET || 'funoshi_secret_key_2024';
-        const payload = jwt.verify(token, JWT_SECRET);
-        userId = payload.userId;
-        clients.set(userId, ws);
-        ws.send(JSON.stringify({ type: 'auth_ok', userId }));
+        tryAuth(token);
       }
     } catch { }
 
@@ -1224,21 +1708,15 @@ getDb().then(() => {
       try {
         const msg = JSON.parse(raw.toString());
         if (msg.type === 'auth') {
-          try {
-            const jwt = require('jsonwebtoken');
-            const JWT_SECRET = process.env.JWT_SECRET || 'funoshi_secret_key_2024';
-            const payload = jwt.verify(msg.token, JWT_SECRET);
-            userId = payload.userId;
-            clients.set(userId, ws);
-            ws.send(JSON.stringify({ type: 'auth_ok', userId }));
-          } catch { ws.send(JSON.stringify({ type: 'auth_err', error: 'Invalid token' })); }
+          if (tryAuth(msg.token)) return;
+          ws.send(JSON.stringify({ type: 'auth_err', error: 'Invalid or expired token' }));
           return;
         }
-        if (!userId) { ws.send(JSON.stringify({ type: 'err', error: 'Not authenticated' })); return; }
+        if (!authenticated) { ws.send(JSON.stringify({ type: 'err', error: 'Not authenticated' })); return; }
         if (msg.type === 'msg') {
           const { to, content } = msg;
           if (!to || !content) return;
-          const text = String(content).trim().slice(0, 500);
+          const text = sanitizeHtml(String(content).trim()).slice(0, 500);
           if (!text) return;
           const now = new Date().toISOString();
           const insertId = runInsert(

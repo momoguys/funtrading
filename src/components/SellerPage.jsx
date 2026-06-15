@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { api } from '../utils/api';
 // (EMAP removed - using fallback emoji)
 import { CondBadge, TrustBadge, Stars } from './SharedUI';
-
+import Icon from './Icon';
+import { getDefaultAvatar } from '../i18n';
 export default function SellerPage({ seller, tx, onBack, onView }) {
   const [tab, setTab] = useState('listings');
   const [items, setItems] = useState([]);
@@ -18,7 +19,7 @@ export default function SellerPage({ seller, tx, onBack, onView }) {
 
   const verified = seller.v !== undefined ? seller.v : (seller.verified || seller.isVerified);
   const initials = seller.i || seller.initials || seller.name?.charAt(0) || '?';
-  const since = seller.since || (seller.createdAt ? seller.createdAt.slice(0, 7) : '—');
+  const since = seller.since || (seller.createdAt ? seller.createdAt.slice(0, 7) : '-');
   const rating = seller.r || seller.rating || 0;
   const reviewCount = seller.n || seller.reviewCount || reviews.length;
 
@@ -41,11 +42,11 @@ export default function SellerPage({ seller, tx, onBack, onView }) {
         <div style={{ maxWidth: '860px', margin: '0 auto', display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
           {/* Avatar */}
           <div style={{
-            width: '72px', height: '72px', borderRadius: '50%', background: sellerColor,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: '#fff', fontSize: '22px', fontWeight: '900', flexShrink: 0,
+            width: '72px', height: '72px', borderRadius: '50%', flexShrink: 0, overflow: 'hidden',
             boxShadow: `0 0 24px ${sellerColor}55`
-          }}>{initials}</div>
+          }}>
+            <img src={getDefaultAvatar(seller.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          </div>
 
           {/* Info */}
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -100,7 +101,7 @@ export default function SellerPage({ seller, tx, onBack, onView }) {
         {tab === 'listings' && (
           items.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--t3)' }}>
-              <div style={{ fontSize: '32px', marginBottom: '10px' }}>📦</div>
+              <div style={{ marginBottom: '10px', opacity: 0.25 }}><Icon name="box" size={32} /></div>
               <div>{tx.empty}</div>
             </div>
           ) : (
@@ -117,7 +118,7 @@ export default function SellerPage({ seller, tx, onBack, onView }) {
                     <div style={{ height: '120px', background: `linear-gradient(135deg,${mg[0]},${mg[1]})`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {m.images && m.images.length > 0
                         ? <img src={m.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        : <span style={{ fontSize: '38px', opacity: 0.2 }}>📦</span>
+                        : <span style={{ opacity: 0.2 }}><Icon name="box" size={38} /></span>
                       }
                     </div>
                     <div style={{ padding: '11px 12px' }}>

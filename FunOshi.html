@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FunTrading</title>
+  <title>FunOshi</title>
   <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
@@ -85,7 +85,7 @@ const R={
     contact:'聯絡賣家',cancel:'取消',confirmed:'✓ 已記錄，關閉視窗',notYet:'請先勾選確認',
     modalTitle:'交易安全提示',verified:'認證',modalSub:'本平台不提供交易擔保，請仔細閱讀後再進行站外聯繫',
     disclaimer:'平台聲明事項',
-    agree:'我已閱讀並完全理解上述所有風險提示。本次站外交易由本人自願發起，一切交易風險及後果由本人自行承擔，與 FunTrading 無關。',
+    agree:'我已閱讀並完全理解上述所有風險提示。本次站外交易由本人自願發起，一切交易風險及後果由本人自行承擔，與 FunOshi 無關。',
     confirm:'確認，顯示聯絡方式 →',empty:'此分類目前沒有商品',
     count:n=>`共 ${n} 件商品`,sorts:['最新刊登','價格低→高','價格高→低','信用最高'],
     filters:['卡牌','全部','吧唧','立牌','公仔·玩偶','畫集·場刊','文具雜貨','限量商品'],
@@ -611,7 +611,7 @@ function AppHeader({page,setPage,lang,setLang}){
       <div style={{maxWidth:'1440px',margin:'0 auto',padding:'0 24px',display:'flex',alignItems:'center',height:'56px',gap:'12px'}}>
         <div onClick={()=>setPage('home')}style={{display:'flex',alignItems:'center',gap:'9px',flexShrink:0,cursor:'pointer'}}>
           <img src="uploads/fb_avatar.png"alt=""style={{width:'28px',height:'28px',objectFit:'contain'}}/>
-          <div style={{lineHeight:1}}><div style={{fontSize:'15px',fontWeight:'800',letterSpacing:'-0.02em'}}>FunTrading</div><div style={{fontSize:'8px',fontWeight:'600',color:'var(--pink)',letterSpacing:'0.09em',textTransform:'uppercase',marginTop:'2px'}}>by FunFusion</div></div>
+          <div style={{lineHeight:1}}><div style={{fontSize:'15px',fontWeight:'800',letterSpacing:'-0.02em'}}>FunOshi</div><div style={{fontSize:'8px',fontWeight:'600',color:'var(--pink)',letterSpacing:'0.09em',textTransform:'uppercase',marginTop:'2px'}}>by FunFusion</div></div>
         </div>
         {page==='home'&&<div style={{flex:1,maxWidth:'400px',display:'flex',alignItems:'center',gap:'9px',background:'var(--s2)',borderRadius:'11px',padding:'0 12px',height:'36px',border:'1px solid var(--bd)'}}>
           <svg width="14"height="14"viewBox="0 0 24 24"fill="none"stroke="rgba(255,255,255,0.28)"strokeWidth="2.5"strokeLinecap="round"strokeLinejoin="round"><circle cx="11"cy="11"r="8"/><line x1="21"y1="21"x2="16.65"y2="16.65"/></svg>

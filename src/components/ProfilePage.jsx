@@ -2,7 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import { api } from '../utils/api';
 // (EMAP removed - using fallback emoji)
 import { CondBadge, TrustBadge, PinkBtn, FInput } from './SharedUI';
+import Icon from './Icon';
 import { useAuth } from '../utils/AuthContext';
+import { getDefaultAvatar } from '../i18n';
 import { isUsername, isFb, isLine, isIg, isTg, maxLen, validate, required } from '../utils/validate';
 
 export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView, onArchive, onGoHome }) {
@@ -160,9 +162,11 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
                 src={avatar}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 alt=""
-                onError={(e) => { e.target.style.display = 'none'; e.target.parentNode.textContent = (user.i || user.initials || user.name?.charAt(0) || '?'); }}
+                onError={(e) => { e.target.src = getDefaultAvatar(user.id); }}
               />
-            ) : (user.i || user.initials || user.name?.charAt(0) || '?')}
+            ) : (
+              <img src={getDefaultAvatar(user.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            )}
           </div>
           <div onClick={() => fileRef.current?.click()} style={{
             position: 'absolute', bottom: 0, right: 0, width: '22px', height: '22px',
@@ -179,7 +183,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
           </div>
           <TrustBadge s={{ r: user.rating || 0, n: user.reviewCount || 0, v: user.verified }} vTx={tx.verified} />
           <div style={{ fontSize: '12px', color: 'var(--t3)', marginTop: '4px' }}>
-            {tx.memberSince} {user.createdAt ? new Date(user.createdAt).toISOString().slice(0, 10) : '—'}
+            {tx.memberSince} {user.createdAt ? new Date(user.createdAt).toISOString().slice(0, 10) : '-'}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '20px', flexShrink: 0 }}>
@@ -194,7 +198,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
 
       {/* Tabs */}
       <div style={{ display: 'flex', borderBottom: '1px solid var(--bd)', marginBottom: '24px' }}>
-        {[[tx.editProfile, 'info'], [tx.myListings, 'listings'], [tx.statusDelisted || '归档', 'archive']].map(([l, k]) => (
+        {[[tx.editProfile, 'info'], [tx.myListings, 'listings'], [tx.statusDelisted || '歸檔', 'archive']].map(([l, k]) => (
           <button key={k} onClick={() => setTab(k)}
             onMouseEnter={(e) => { if (tab !== k) { e.currentTarget.style.color = 'var(--t1)'; } }}
             onMouseLeave={(e) => { if (tab !== k) { e.currentTarget.style.color = 'var(--t2)'; } }}
@@ -221,9 +225,9 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
               {saveOk}
             </div>
           )}
-          <div style={{ background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '16px', padding: '20px' }}>
+          <div style={{ background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '14px', padding: '20px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: '28px' }}>
-              {/* Left column — basic info */}
+              {/* Left column - basic info */}
               <div>
                 <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--t2)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '14px' }}>{tx.displayName}</div>
                 <FInput placeholder={tx.displayName} value={prof.name} onChange={(e) => { setProf((p) => ({ ...p, name: e.target.value })); clearFE('name'); }} maxLength={30} disabled={nameDaysLeft > 0} />
@@ -237,7 +241,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
                 {showFE('bio')}
               </div>
 
-              {/* Right column — contact channels */}
+              {/* Right column - contact channels */}
               <div>
                 <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--t2)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '14px' }}>{tx.contactTitle}</div>
                 <div style={{ fontSize: '11px', color: 'var(--t3)', marginBottom: '10px' }}>{tx.contactHint}</div>
@@ -266,21 +270,27 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
               </div>
             </div>
 
-            {/* Single save button */}
-            <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--bd)' }}>
-              <PinkBtn onClick={handleSave} disabled={saving} style={{ width: '100%' }}>{saving ? 'Saving...' : tx.saveChanges}</PinkBtn>
+            {/* Single save button + Skip */}
+            <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--bd)', display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <PinkBtn onClick={handleSave} disabled={saving} style={{ flex: 1 }}>{saving ? 'Saving...' : tx.saveChanges}</PinkBtn>
+              <button
+                onClick={() => { if (onGoHome) onGoHome(); }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; e.currentTarget.style.color = '#e0e0e0'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--t3)'; }}
+                style={{ padding: '11px 20px', background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '10px', fontSize: '13px', fontWeight: '600', color: 'var(--t3)', cursor: 'pointer', transition: 'all 0.2s' }}
+              >Skip →</button>
             </div>
           </div>
         </div>
       )}
 
-      {/* My Listings Tab — exclude delisted (they go to archive) */}
+      {/* My Listings Tab - exclude delisted (they go to archive) */}
       {tab === 'listings' && (() => {
         const activeItems = myItems.filter(m => m.status !== 'delisted');
         if (activeItems.length === 0) return (
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--t3)' }}>
-              <div style={{ fontSize: '32px', marginBottom: '10px' }}>📦</div>
+              <div style={{ marginBottom: '10px', opacity: 0.25 }}><Icon name="box" size={32} /></div>
               <div>{tx.empty}</div>
             </div>
           </div>
@@ -296,7 +306,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
                     <div onClick={() => onView && onView(m)} style={{ height: '110px', background: `linear-gradient(135deg,${mg[0]},${mg[1]})`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', position: 'relative' }}>
                       {m.images && m.images.length > 0
                         ? <img src={m.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        : <span style={{ fontSize: '36px', opacity: 0.2 }}>📦</span>
+                        : <span style={{ opacity: 0.2 }}><Icon name="box" size={36} /></span>
                       }
                       {isSold && (
                         <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -318,7 +328,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
                             onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.18)'; }}
                             onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.08)'; }}
                             style={{ flex: 1, padding: '5px 0', background: 'rgba(255,0,144,0.08)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '6px', color: 'var(--pink)', fontSize: '9.5px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.15s' }}
-                          >{tx.editPrice || '改价'}</button>
+                          >{tx.editPrice || '改價'}</button>
                           <button onClick={(e) => { e.stopPropagation(); onDelistItem && onDelistItem(m); }}
                             onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(156,163,175,0.12)'; }}
                             onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(156,163,175,0.05)'; }}
@@ -334,7 +344,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
         </div>
       );
       })()}
-      {/* Archive Tab — delisted items in list form */}
+      {/* Archive Tab - delisted items in list form */}
       {tab === 'archive' && (
         <div style={{ animation: 'fadeIn 0.25s ease' }}>
           <ArchiveListView items={myItems.filter(m => m.status === 'delisted')} tx={tx} onView={onView} />
@@ -347,7 +357,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
 // Inline archive list view
 function ArchiveListView({ items, tx, onView }) {
   const formatDate = (dateStr) => {
-    if (!dateStr) return '—';
+    if (!dateStr) return '-';
     const d = new Date(dateStr);
     return d.toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' }) + ' ' +
            d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
@@ -356,15 +366,15 @@ function ArchiveListView({ items, tx, onView }) {
   if (items.length === 0) {
     return (
       <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--t3)' }}>
-        <div style={{ fontSize: '32px', marginBottom: '10px' }}>📭</div>
-        <div style={{ fontSize: '14px' }}>{tx.empty || '暂无下架商品'}</div>
+        <div style={{ marginBottom: '10px', opacity: 0.25 }}><Icon name="empty" size={32} /></div>
+        <div style={{ fontSize: '14px' }}>{tx.empty || '暫無下架商品'}</div>
       </div>
     );
   }
 
   return (
     <div style={{
-      background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '16px', overflow: 'hidden'
+      background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '14px', overflow: 'hidden'
     }}>
       {/* Table header */}
       <div style={{
@@ -374,8 +384,8 @@ function ArchiveListView({ items, tx, onView }) {
         textTransform: 'uppercase', letterSpacing: '0.05em', background: 'rgba(255,255,255,0.02)'
       }}>
         <div>{tx.titleL || '商品'}</div>
-        <div>{tx.sellerInfo || '发布者'}</div>
-        <div>下架时间</div>
+        <div>{tx.sellerInfo || '發布者'}</div>
+        <div>下架時間</div>
         <div>{tx.delistReasonLabel || '原因'}</div>
       </div>
 
@@ -401,7 +411,7 @@ function ArchiveListView({ items, tx, onView }) {
             }}>
               {m.images && m.images.length > 0
                 ? <img src={m.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                : <span style={{ opacity: 0.3 }}>📦</span>
+                : <span style={{ opacity: 0.3 }}><Icon name="box" size={14} /></span>
               }
             </div>
             <div style={{ minWidth: 0 }}>
@@ -410,13 +420,13 @@ function ArchiveListView({ items, tx, onView }) {
             </div>
           </div>
           <div style={{ fontSize: '12px', color: 'var(--t3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {m.seller?.name || '—'}
+            {m.seller?.name || '-'}
           </div>
           <div style={{ fontSize: '11px', color: 'var(--t3)', fontFamily: 'monospace' }}>
             {formatDate(m.delistAt)}
           </div>
           <div style={{ fontSize: '11px', color: 'var(--t3)' }}>
-            {m.delistReason || '—'}
+            {m.delistReason || '-'}
           </div>
         </div>
       ))}

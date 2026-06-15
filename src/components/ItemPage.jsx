@@ -21,7 +21,30 @@ function buildGalleryImages(item, g) {
   return images;
 }
 
-export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEditItem, onDelistItem, onDescEdit, favIds, onToggleFav, categories, ips, tagDefs, lang }) {
+// Format price for group items (similar to MerchCard.jsx logic)
+function fmtVND(p) {
+  const n = Number(p);
+  if (isNaN(n)) return p;
+  if (n >= 1000000) {
+    const v = n / 1000000;
+    return v % 1 === 0 ? v + 'trM' : v.toFixed(1).replace(/\.0$/, '') + 'trM';
+  }
+  if (n >= 1000) {
+    const v = n / 1000;
+    return v % 1 === 0 ? v + 'K' : v.toFixed(1).replace(/\.0$/, '') + 'K';
+  }
+  return p;
+}
+
+function formatGroupItemPrice(price, curr) {
+  const raw = price;
+  if (curr === 0) return fmtVND(raw) + ' ₫';
+  if (curr === 1) return 'NT$ ' + raw;
+  if (curr === 2) return '$ ' + raw;
+  return raw;
+}
+
+export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEditItem, onDelistItem, onDescEdit, favIds, onToggleFav, categories, ips, tagDefs, lang, onTagClick }) {
   const { user } = useAuth();
   const [modal, setModal] = useState(false);
   const [seller, setSeller] = useState(null);
@@ -29,11 +52,20 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
   const [activeImg, setActiveImg] = useState(0);
   const [priceHistory, setPriceHistory] = useState([]);
   const [editHistory, setEditHistory] = useState([]);
+  const [groupItems, setGroupItems] = useState([]);
+  const [activeGroupItem, setActiveGroupItem] = useState(null); // currently viewed variant
+  // Inline edit state for group items: { itemId: { price: '', desc: '', saving: false } }
+  const [groupEditState, setGroupEditState] = useState({});
+  const [editingGroupId, setEditingGroupId] = useState(null); // which group item's field is being edited: 'price' | 'desc' | null
   const autoTimer = useRef(null);
 
-  const g = item.g || item.gradient || ['#333', '#555'];
-  const galleryImages = buildGalleryImages(item, g);
+  // Active display item (current group variant or the main item)
+  const displayItem = activeGroupItem || item;
+  const actualG = displayItem.g || displayItem.gradient || item.g || item.gradient || ['#333', '#555'];
+  const galleryImages = buildGalleryImages(displayItem, actualG);
   const imgCount = galleryImages.length;
+
+  const g = displayItem.g || displayItem.gradient || ['#333', '#555'];
 
   // ── Lookup maps for data-driven display ──
   const catMap = useMemo(() => {
@@ -123,17 +155,91 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
   const isInactive = isDelisted || isSold;
   const isFav = favIds && favIds.includes(item.id);
 
+  // Build shareable direct link (uses encrypted shareCode — unguessable)
+  const shareUrl = item.shareCode
+    ? `${window.location.origin}${window.location.pathname}#item/s/${item.shareCode}`
+    : `${window.location.origin}${window.location.pathname}`;
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyLink = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback for older browsers
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }, [shareUrl]);
+
   useEffect(() => {
     if (item.sellerId) {
       Promise.all([
-        api.getSellerItems(item.sellerId).then((d) => setSimilar((d.items || []).filter((m) => m.id !== item.id).slice(0, 4))),
+        api.getSellerItems(item.sellerId).then((d) => setSimilar((d.items || []).filter((m) => m.id !== item.id && (!item.groupId || m.group_id !== item.groupId)).slice(0, 4))),
         api.getSeller(item.sellerId).then((d) => setSeller(d.user)),
       ]).catch(() => {});
+    }
+    // Load group items
+    if (item.groupId) {
+      api.getItemGroup(item.id).then((d) => setGroupItems(d.items || [])).catch(() => {});
     }
     // Load price history and edit history
     api.getPriceHistory(item.id).then((d) => setPriceHistory(d.history || [])).catch(() => {});
     api.getEditHistory(item.id).then((d) => setEditHistory(d.history || [])).catch(() => {});
   }, [item]);
+
+  // Inline edit handlers for group items
+  const startGroupEdit = useCallback((gi, field) => {
+    setEditingGroupId(gi.id);
+    setGroupEditState(prev => ({
+      ...prev,
+      [gi.id]: {
+        price: field === 'price' ? String(gi.price || '').replace(/[^0-9.]/g, '') : (prev[gi.id]?.price || ''),
+        desc: field === 'desc' ? (gi.desc || gi.description || '') : (prev[gi.id]?.desc || ''),
+        saving: false,
+      },
+    }));
+  }, []);
+
+  const cancelGroupEdit = useCallback(() => { setEditingGroupId(null); }, []);
+
+  const saveGroupEdit = useCallback(async (gi) => {
+    const state = groupEditState[gi.id];
+    if (!state) return;
+    try {
+      setGroupEditState(prev => ({ ...prev, [gi.id]: { ...prev[gi.id], saving: true } }));
+      // Determine currency from item
+      let priceStr;
+      if (gi.currency === '₫') priceStr = `${state.price} ₫`;
+      else if (gi.currency === 'NT$') priceStr = `NT$${state.price}`;
+      else if (gi.currency === '$' || gi.currency === 'USD') priceStr = `$${state.price}`;
+      else priceStr = `${state.price} ${gi.currency || ''}`.trim();
+
+      await api.updateItem(gi.id, {
+        ...(state.price !== undefined && state.price !== '' ? { price: priceStr, priceValue: parseFloat(state.price) || 0 } : {}),
+        ...(state.desc !== undefined ? { desc: state.desc.trim() } : {}),
+      });
+      // Update local data
+      setGroupItems(prev => prev.map(m => m.id === gi.id ? { ...m, ...(state.price ? { price: priceStr } : {}), ...(state.desc !== undefined ? { desc: state.desc.trim(), description: state.desc.trim() } : {}) } : m));
+      setEditingGroupId(null);
+    } catch (e) {
+      console.error('Failed to save group item edit:', e);
+      setGroupEditState(prev => ({ ...prev, [gi.id]: { ...prev[gi.id], saving: false } }));
+    }
+  }, [groupEditState]);
+
+  const updateGroupEditField = useCallback((itemId, field, value) => {
+    setGroupEditState(prev => ({ ...prev, [itemId]: { ...prev[itemId], [field]: value } }));
+  }, []);
 
   // Merge price and edit history, sort by time desc
   const allHistory = [
@@ -299,11 +405,29 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
             {/* Tags from tagDefs / free-text */}
             {resolvedTags.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: '18px' }}>
-                {resolvedTags.map((t, i) => (
-                  <span key={i} style={{ fontSize: '12px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', padding: '4px 11px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.22)' }}>
-                    {t.startsWith('#') ? t : `#${t}`}
-                  </span>
-                ))}
+                {resolvedTags.map((t, i) => {
+                  const slug = (item.tagSlugs || [])[i] || '';
+                  const clickable = !!onTagClick && !!slug;
+                  return clickable ? (
+                    <button
+                      key={i}
+                      onClick={() => onTagClick(slug)}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.22)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.45)'; e.currentTarget.style.color = '#ff40b0'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.1)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.22)'; e.currentTarget.style.color = 'var(--pink)'; }}
+                      onMouseDown={(e) => { e.currentTarget.style.transform = 'scale(0.95)'; }}
+                      onMouseUp={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+                      style={{
+                        fontSize: '12px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)',
+                        padding: '4px 11px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.22)',
+                        cursor: 'pointer', transition: 'all 0.15s', fontFamily: 'inherit',
+                      }}
+                    >{t.startsWith('#') ? t : `#${t}`}</button>
+                  ) : (
+                    <span key={i} style={{ fontSize: '12px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', padding: '4px 11px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.22)' }}>
+                      {t.startsWith('#') ? t : `#${t}`}
+                    </span>
+                  );
+                })}
               </div>
             )}
             <div style={{ background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '14px', padding: '16px 18px', marginBottom: '18px' }}>
@@ -314,18 +438,211 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.2)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.08)'; }}
                     style={{ padding: '3px 10px', background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.22)', borderRadius: '6px', color: '#60a5fa', fontSize: '10px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.15s' }}
-                  >{tx.editDesc || '编辑'}</button>
+                  >{tx.editDesc || '編輯'}</button>
                 )}
               </div>
-              <div style={{ fontSize: '14px', color: 'rgba(255,255,255,0.75)', lineHeight: 1.8 }}>{item.desc || '—'}</div>
+              {/* Main description */}
+              {displayItem.desc ? (
+                <div style={{ fontSize: '14px', color: 'rgba(255,255,255,0.75)', lineHeight: 1.8, marginBottom: groupItems.length > 0 ? '16px' : '0' }}>{displayItem.desc}</div>
+              ) : (
+                groupItems.length === 0 && <div style={{ fontSize: '14px', color: 'rgba(255,255,255,0.75)', lineHeight: 1.8 }}>—</div>
+              )}
+              {/* Combo items - flat, equal display with inline edit */}
+              {groupItems.length > 0 && (
+                <>
+                  {(displayItem.desc || groupItems.length > 0) && (
+                    <div style={{ height: '1px', background: 'var(--bd)', margin: '12px 0 14px' }} />
+                  )}
+                  <div style={{ fontSize: '10.5px', fontWeight: '700', color: 'var(--pink)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '10px' }}>
+                    {lang === 'zh' ? `包含 ${groupItems.length} 件商品` : lang === 'vi' ? `${groupItems.length} sản phẩm` : `${groupItems.length} Items`}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {groupItems.map((gi) => {
+                      const isEditing = editingGroupId === gi.id;
+                      const edit = groupEditState[gi.id] || {};
+                      return (
+                        <div key={gi.id}
+                          style={{
+                            background: isEditing ? 'rgba(255,0,144,0.04)' : 'var(--s2)',
+                            border: `1px solid ${isEditing ? 'rgba(255,0,144,0.25)' : 'var(--bd)'}`,
+                            borderRadius: '10px',
+                            padding: isEditing ? '14px 16px' : '10px 12px',
+                            transition: 'all 0.2s ease',
+                          }}
+                        >
+                          {/* Row layout: thumbnail + info + actions */}
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                            {/* Thumbnail */}
+                            <div style={{ width: '64px', height: '64px', borderRadius: '8px', overflow: 'hidden', flexShrink: 0, background: 'var(--s3)' }}>
+                              {gi.images && gi.images[0] ? (
+                                <img src={gi.images[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              ) : (
+                                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', opacity: 0.2 }}>📦</div>
+                              )}
+                            </div>
+                            {/* Info area */}
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              {/* Title row */}
+                              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', marginBottom: '3px' }}>
+                                <span style={{ fontSize: '13px', fontWeight: '700', color: 'var(--t1)' }}>{gi.title || `#${gi.id}`}</span>
+                                {/* Price: editable or display */}
+                                {isOwner && !isDelisted && isEditing ? (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <input
+                                      value={edit.price ?? ''}
+                                      onChange={(e) => updateGroupEditField(gi.id, 'price', e.target.value)}
+                                      type="text"
+                                      inputMode="decimal"
+                                      placeholder="Price"
+                                      onKeyDown={(e) => e.key === 'Enter' && saveGroupEdit(gi)}
+                                      autoFocus
+                                      style={{
+                                        width: '90px', padding: '2px 6px', fontSize: '13px', fontWeight: '700',
+                                        color: 'var(--pink)', background: 'var(--s3)', border: '1px solid rgba(255,0,144,0.4)',
+                                        borderRadius: '5px', outline: 'none', fontFamily: 'inherit',
+                                      }}
+                                    />
+                                    <button onClick={() => saveGroupEdit(gi)} disabled={edit.saving}
+                                      style={{ padding: '2px 8px', fontSize: '10px', fontWeight: '700', color: '#fff', background: 'var(--pink)', border: 'none', borderRadius: '5px', cursor: edit.saving ? 'not-allowed' : 'pointer', opacity: edit.saving ? 0.6 : 1 }}
+                                    >{edit.saving ? '...' : (lang === 'vi' ? 'Lưu' : 'Save')}</button>
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: '13px', fontWeight: '800', color: 'var(--pink)', cursor: isOwner && !isDelisted ? 'pointer' : 'default' }}
+                                    onClick={isOwner && !isDelisted ? () => startGroupEdit(gi, 'price') : undefined}
+                                    title={isOwner && !isDelisted ? (lang === 'vi' ? 'Sửa giá' : 'Click to edit price') : ''}
+                                  >{formatGroupItemPrice(gi.price, gi.curr)}</span>
+                                )}
+                              </div>
+                              {/* Condition badge */}
+                              {(gi.cond || gi.condition) && (
+                                <div style={{ marginBottom: '3px' }}><CondBadge cond={gi.cond || gi.condition} /></div>
+                              )}
+                              {/* Description: editable or display */}
+                              {isOwner && !isDelisted && isEditing ? (
+                                <div style={{ marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  <textarea
+                                    value={edit.desc ?? ''}
+                                    onChange={(e) => updateGroupEditField(gi.id, 'desc', e.target.value)}
+                                    placeholder="Description..."
+                                    rows={2}
+                                    maxLength={500}
+                                    style={{
+                                      width: '100%', padding: '6px 8px', fontSize: '11.5px',
+                                      color: 'var(--t1)', background: 'var(--s3)',
+                                      border: '1px solid rgba(59,130,246,0.4)', borderRadius: '6px',
+                                      outline: 'none', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.5,
+                                    }}
+                                  />
+                                  <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end' }}>
+                                    <button onClick={cancelGroupEdit}
+                                      style={{ padding: '4px 10px', fontSize: '11px', color: 'var(--t3)', background: 'transparent', border: '1px solid var(--bd)', borderRadius: '5px', cursor: 'pointer', transition: 'all 0.15s' }}>
+                                      {tx.cancel || 'Cancel'}</button>
+                                    <button onClick={() => saveGroupEdit(gi)} disabled={edit.saving}
+                                      style={{ padding: '4px 12px', fontSize: '11px', fontWeight: '600', color: '#fff', background: '#3b82f6', border: 'none', borderRadius: '5px', cursor: edit.saving ? 'not-allowed' : 'pointer', opacity: edit.saving ? 0.6 : 1, transition: 'all 0.15s' }}>
+                                      {edit.saving ? '...' : (lang === 'vi' ? 'Lưu' : tx.save || 'Save')}</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                (gi.desc || gi.description) && (
+                                  <div style={{
+                                    fontSize: '11.5px', color: 'var(--t3)', marginTop: '4px', lineHeight: 1.5,
+                                    position: 'relative',
+                                  }}>
+                                    {gi.desc || gi.description}
+                                    {/* Inline edit icon for description - only owner sees this */}
+                                    {isOwner && !isDelisted && (
+                                      <button onClick={() => startGroupEdit(gi, 'desc')}
+                                        onMouseEnter={(e) => { e.currentTarget.style.color = '#60a5fa'; e.currentTarget.style.opacity = '1'; }}
+                                        onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.opacity = '0'; }}
+                                        style={{
+                                          marginLeft: '4px', padding: '1px 4px', background: 'none', border: 'none',
+                                          color: 'var(--t3)', fontSize: '9px', cursor: 'pointer',
+                                          opacity: 0, transition: 'all 0.15s',
+                                        }}
+                                      >
+                                        ✎
+                                      </button>
+                                    )}
+                                  </div>
+                                )
+                              )}
+                              {!isEditing && (gi.desc || gi.description) === undefined && isOwner && !isDelisted && (
+                                <button onClick={() => startGroupEdit(gi, 'desc')}
+                                  style={{
+                                    marginTop: '4px', padding: '2px 8px', background: 'none', border: '1px dashed var(--bd)',
+                                    color: 'var(--t3)', fontSize: '10px', borderRadius: '5px', cursor: 'pointer', transition: 'all 0.15s',
+                                    opacity: 0, alignSelf: 'flex-start',
+                                    // Show on parent hover via CSS-like approach using onMouseEnter/Leave
+                                  }}
+                                >
+                                  + {lang === 'vi' ? 'Thêm mô tả' : lang === 'zh' ? '添加描述' : 'Add desc'}
+                                </button>
+                              )}
+                            </div>
+                            {/* Action buttons column for non-editing state */}
+                            {isOwner && !isDelisted && !isEditing && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', flexShrink: 0, paddingTop: '2px' }}>
+                                <button onClick={() => startGroupEdit(gi, 'price')}
+                                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.12)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.35)'; }}
+                                  onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.06)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.22)'; }}
+                                  style={{
+                                    padding: '3px 8px', background: 'rgba(255,0,144,0.06)', border: '1px solid rgba(255,0,144,0.22)',
+                                    borderRadius: '5px', color: 'var(--pink)', fontSize: '9.5px', fontWeight: '700',
+                                    cursor: 'pointer', transition: 'all 0.15s', whiteSpace: 'nowrap',
+                                  }}
+                                >{lang === 'vi' ? 'Sửa giá' : 'Edit Price'}</button>
+                                <button onClick={() => startGroupEdit(gi, 'desc')}
+                                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.12)'; e.currentTarget.style.borderColor = 'rgba(59,130,246,0.35)'; }}
+                                  onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.06)'; e.currentTarget.style.borderColor = 'rgba(59,130,246,0.22)'; }}
+                                  style={{
+                                    padding: '3px 8px', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.22)',
+                                    borderRadius: '5px', color: '#60a5fa', fontSize: '9.5px', fontWeight: '700',
+                                    cursor: 'pointer', transition: 'all 0.15s', whiteSpace: 'nowrap',
+                                  }}
+                                >{lang === 'vi' ? 'Sửa mô tả' : 'Edit Desc'}</button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
           {/* Right column: price, seller, contact */}
           <div style={{ flex: '0 0 280px', minWidth: '240px' }}>
             <div style={{ background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '16px', padding: '20px', marginBottom: '14px' }}>
+              {/* Group variant selector */}
+              {groupItems.length > 1 && (
+                <div style={{ marginBottom: '14px' }}>
+                  <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--t2)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    {lang === 'zh' ? '價格變體' : lang === 'vi' ? 'Biến thể giá' : 'Price Variants'}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                    {groupItems.map((gi) => {
+                      const isActive = (activeGroupItem && activeGroupItem.id === gi.id) || (!activeGroupItem && gi.id === item.id);
+                      return (
+                        <button key={gi.id}
+                          onClick={() => setActiveGroupItem(gi.id === item.id ? null : gi)}
+                          style={{
+                            padding: '5px 10px', background: isActive ? 'rgba(255,0,144,0.12)' : 'var(--s2)',
+                            border: `1px solid ${isActive ? 'var(--pink)' : 'var(--bd)'}`,
+                            borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: isActive ? '700' : '500',
+                            color: isActive ? 'var(--pink)' : 'var(--t2)', transition: 'all 0.15s',
+                          }}>
+                          {gi.price}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ height: '1px', background: 'var(--bd)', margin: '12px 0' }} />
+                </div>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                <div style={{ fontSize: '28px', fontWeight: '800', letterSpacing: '-0.02em' }}>{item.price}</div>
+                <div style={{ fontSize: '28px', fontWeight: '800', letterSpacing: '-0.02em' }}>{displayItem.price}</div>
                 {user && !isOwner && (
                   <button onClick={() => onToggleFav && onToggleFav(item.id)}
                     onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.1)'; }}
@@ -343,7 +660,7 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                   </button>
                 )}
               </div>
-              <CondBadge cond={item.cond || item.condition} />
+              <CondBadge cond={displayItem.cond || displayItem.condition} />
               {isFav && (
                 <span style={{ display: 'inline-block', marginTop: '6px', fontSize: '10px', fontWeight: '700', color: '#ff0080', background: 'rgba(255,0,144,0.1)', padding: '3px 8px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.22)' }}>{tx.favTag}</span>
               )}
@@ -352,11 +669,33 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                   {isDelisted ? tx.statusDelisted : tx.statusSold}
                 </div>
               )}
+              {/* Shareable link */}
+              <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button onClick={handleCopyLink}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.15)'; e.currentTarget.style.borderColor = 'rgba(59,130,246,0.35)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.06)'; e.currentTarget.style.borderColor = 'rgba(59,130,246,0.18)'; }}
+                  style={{
+                    padding: '5px 10px', background: copied ? 'rgba(34,197,94,0.15)' : 'rgba(59,130,246,0.06)',
+                    border: `1px solid ${copied ? 'rgba(34,197,94,0.3)' : 'rgba(59,130,246,0.18)'}`,
+                    borderRadius: '7px', color: copied ? '#4ade80' : '#60a5fa',
+                    fontSize: '11px', fontWeight: '600', cursor: 'pointer',
+                    transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '5px',
+                  }}
+                >
+                  {copied ? '✓ Copied' : '🔗 Share Link'}
+                </button>
+                <span style={{
+                  fontSize: '10px', color: 'var(--t3)', opacity: 0.6,
+                  fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0,
+                }}>
+                  {item.shareCode ? `S/${item.shareCode}` : (item.groupId ? `CID:${item.groupId}` : `PID:${item.pid || ''}`)}
+                </span>
+              </div>
               {isDelisted && item.delistReason && (
                 <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--t3)' }}>{tx.delistReasonLabel}: {item.delistReason}</div>
               )}
               {isDelisted && (
-                <div style={{ marginTop: '4px', fontSize: '10px', color: 'var(--t3)', opacity: 0.7 }}>{tx.delistedCannotRestore || '已下架商品无法恢复'}</div>
+                <div style={{ marginTop: '4px', fontSize: '10px', color: 'var(--t3)', opacity: 0.7 }}>{tx.delistedCannotRestore || '已下架商品無法恢復'}</div>
               )}
               <div style={{ height: '1px', background: 'var(--bd)', margin: '14px 0' }} />
               <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--t2)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '10px' }}>{tx.sellerInfo || '賣家資訊'}</div>
@@ -381,12 +720,12 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.2)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.08)'; }}
                     style={{ flex: 1, padding: '8px 0', background: 'rgba(255,0,144,0.08)', border: '1px solid rgba(255,0,144,0.22)', borderRadius: '8px', color: 'var(--pink)', fontSize: '12px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.15s' }}
-                  >{tx.editPrice || '改价'}</button>
+                  >{tx.editPrice || '改價'}</button>
                   <button onClick={() => onDescEdit && onDescEdit(item)}
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.2)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.08)'; }}
                     style={{ flex: 1, padding: '8px 0', background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.22)', borderRadius: '8px', color: '#60a5fa', fontSize: '12px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.15s' }}
-                  >{tx.editDesc || '描述'}</button>
+                  >{tx.editDesc || '編輯描述'}</button>
                   <button onClick={() => onDelistItem && onDelistItem(item)}
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(156,163,175,0.15)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(156,163,175,0.06)'; }}
@@ -396,10 +735,27 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
               )}
               {isOwner && isDelisted && (
                 <div style={{ marginBottom: '8px', padding: '6px 0', textAlign: 'center', fontSize: '11px', color: 'var(--t3)', background: 'rgba(156,163,175,0.06)', borderRadius: '8px' }}>
-                  {tx.statusDelisted} · {tx.delistedCannotRestore || '无法恢复'}
+                  {tx.statusDelisted} · {tx.delistedCannotRestore || '無法恢復'}
                 </div>
               )}
               <PinkBtn onClick={() => { if (!user) { window.history.pushState({ page: 'auth' }, '', '#auth'); window.dispatchEvent(new PopStateEvent('popstate', { state: { page: 'auth' } })); return; } setModal(true); }} style={{ marginBottom: '8px' }}>{tx.contact}</PinkBtn>
+              {!isOwner && (
+                <button onClick={() => {
+                  if (!user) { window.history.pushState({ page: 'auth' }, '', '#auth'); window.dispatchEvent(new PopStateEvent('popstate', { state: { page: 'auth' } })); return; }
+                  window.dispatchEvent(new CustomEvent('funoshi-open-chat', { detail: { id: seller.id, name: seller.name, avatar: seller.avatar, color: seller.color || seller.c } }));
+                }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.2)'; e.currentTarget.style.borderColor = 'rgba(59,130,246,0.4)'; e.currentTarget.style.color = '#93c5fd'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(59,130,246,0.08)'; e.currentTarget.style.borderColor = 'rgba(59,130,246,0.22)'; e.currentTarget.style.color = '#60a5fa'; }}
+                  onMouseDown={(e) => { e.currentTarget.style.transform = 'scale(0.97)'; e.currentTarget.style.background = 'rgba(59,130,246,0.12)'; }}
+                  onMouseUp={(e) => { e.currentTarget.style.transform = 'scale(1)'; e.currentTarget.style.background = 'rgba(59,130,246,0.2)'; }}
+                  style={{
+                    width: '100%', padding: '12px 0', marginBottom: '8px',
+                    background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.22)',
+                    borderRadius: '12px', fontSize: '14px', fontWeight: '700', color: '#60a5fa',
+                    cursor: 'pointer', transition: 'all 0.15s', fontFamily: 'inherit',
+                  }}
+                >{tx.chatWithSeller || '💬 Chat with Seller'}</button>
+              )}
               <GhostBtn onClick={() => onViewSeller(seller)}>{tx.viewSeller}</GhostBtn>
             </div>
 

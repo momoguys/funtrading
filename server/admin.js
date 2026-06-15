@@ -1,10 +1,18 @@
 const { getOne, getAll, runAndSave } = require('./db');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const { escapeLike } = require('./validate');
+const { revokeUserTokens } = require('./auth');
 
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'yeezhang';
-// Admin password hash — set ADMIN_PASSWORD env var to override (bcrypt hash), or set ADMIN_PASSWORD_PLAIN to auto-hash on first start
-const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD || bcrypt.hashSync(process.env.ADMIN_PASSWORD_PLAIN || 'asdf1234', 12);
+// Admin password hash — MUST be set via ADMIN_PASSWORD (bcrypt hash) or ADMIN_PASSWORD_PLAIN (will be hashed on startup)
+const ADMIN_PASSWORD_PLAIN = process.env.ADMIN_PASSWORD_PLAIN;
+const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD || (ADMIN_PASSWORD_PLAIN ? bcrypt.hashSync(ADMIN_PASSWORD_PLAIN, 12) : null);
+
+if (!ADMIN_PASSWORD_HASH) {
+  console.error('FATAL: ADMIN_PASSWORD or ADMIN_PASSWORD_PLAIN environment variable is required');
+  process.exit(1);
+}
 
 // JWT_SECRET must be set via environment variable in production
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -22,13 +30,13 @@ function auditLog(action, details, adminUser) {
 
 function setupAdminRoutes(app) {
   // ── Admin Login ──
-  app.post('/api/admin/login', (req, res) => {
+  app.post('/api/admin/login', async (req, res) => {
     try {
       const { username, password } = req.body;
       if (!username || !password) {
         return res.status(401).json({ error: 'Invalid credentials' });
       }
-      if (username !== ADMIN_USERNAME || !bcrypt.compareSync(password, ADMIN_PASSWORD_HASH)) {
+      if (username !== ADMIN_USERNAME || !(await bcrypt.compare(password, ADMIN_PASSWORD_HASH))) {
         return res.status(401).json({ error: 'Invalid credentials' });
       }
       const token = jwt.sign({ role: 'admin', username }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
@@ -37,7 +45,7 @@ function setupAdminRoutes(app) {
       res.cookie('admin_token', token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
+        sameSite: 'strict',
         maxAge: 24 * 60 * 60 * 1000 // 24 hours
       });
       
@@ -131,7 +139,7 @@ function setupAdminRoutes(app) {
       const params = [];
       if (search) {
         whereClause += ' AND (username LIKE ? OR email LIKE ? OR uid LIKE ?)';
-        const s = `%${search}%`;
+        const s = `%${escapeLike(search)}%`;
         params.push(s, s, s);
       }
 
@@ -189,11 +197,36 @@ function setupAdminRoutes(app) {
     }
   });
 
+  // ── Ban/Unban User (invalidates all tokens) ──
+  app.patch('/api/admin/users/:id/ban', adminAuth, (req, res) => {
+    try {
+      const userId = req.params.id;
+      const { banned } = req.body;
+      
+      if (typeof banned !== 'boolean') {
+        return res.status(400).json({ error: 'banned must be a boolean' });
+      }
+      
+      auditLog(banned ? 'BAN_USER' : 'UNBAN_USER', { userId }, req.adminUser);
+      // Increment token_version to invalidate all existing sessions
+      if (banned) {
+        revokeUserTokens(userId);
+      }
+      runAndSave('UPDATE users SET banned = ? WHERE id = ?', [banned ? 1 : 0, userId]);
+      res.json({ success: true, banned });
+    } catch (e) {
+      console.error('Ban user error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
   // ── Delete User ──
   app.delete('/api/admin/users/:id', adminAuth, (req, res) => {
     try {
       const userId = req.params.id;
       auditLog('DELETE_USER', { userId }, req.adminUser);
+      // Revoke all tokens before deleting
+      revokeUserTokens(userId);
       runAndSave('DELETE FROM users WHERE id = ?', [userId]);
       res.json({ success: true });
     } catch (e) {
@@ -212,7 +245,7 @@ function setupAdminRoutes(app) {
       const params = [];
       if (search) {
         whereClause += ' AND (i.title LIKE ? OR i.pid LIKE ? OR i.series LIKE ? OR i.description LIKE ? OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i.condition LIKE ? OR u.username LIKE ?)';
-        const s = `%${search}%`;
+        const s = `%${escapeLike(search)}%`;
         params.push(s, s, s, s, s, s, s, s, s);
       }
       if (status) {
@@ -395,7 +428,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Create tag error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -412,7 +445,7 @@ function setupAdminRoutes(app) {
           [newSlug, group, nameEn, JSON.stringify(synonyms || []), oldSlug]
         );
         // Update items that reference the old slug
-        const items = getAll('SELECT id, tag_slugs FROM items WHERE tag_slugs LIKE ?', [`%${oldSlug}%`]);
+        const items = getAll('SELECT id, tag_slugs FROM items WHERE tag_slugs LIKE ?', [`%${escapeLike(oldSlug)}%`]);
         for (const item of items) {
           const slugs = JSON.parse(item.tag_slugs || '[]');
           const updated = slugs.map(s => s === oldSlug ? newSlug : s);
@@ -427,7 +460,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Update tag error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -436,7 +469,7 @@ function setupAdminRoutes(app) {
       const slug = req.params.slug;
       auditLog('DELETE_TAG', { slug }, req.adminUser);
       // Remove tag from items that reference it
-      const items = getAll('SELECT id, tag_slugs FROM items WHERE tag_slugs LIKE ?', [`%${slug}%`]);
+      const items = getAll('SELECT id, tag_slugs FROM items WHERE tag_slugs LIKE ?', [`%${escapeLike(slug)}%`]);
       for (const item of items) {
         const slugs = JSON.parse(item.tag_slugs || '[]');
         const updated = slugs.filter(s => s !== slug);
@@ -446,7 +479,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Delete tag error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -493,7 +526,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Create IP error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -518,7 +551,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Update IP error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -531,7 +564,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Delete IP error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -551,7 +584,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Create character error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -576,7 +609,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Update character error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -588,7 +621,7 @@ function setupAdminRoutes(app) {
       res.json({ success: true });
     } catch (e) {
       console.error('Delete character error:', e.message);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 

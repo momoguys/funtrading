@@ -1,50 +1,123 @@
-import R from '../i18n';
+import R, { getDefaultAvatar } from '../i18n';
 import { useAuth } from '../utils/AuthContext';
+import { tactile } from './SharedUI';
+import { api } from '../utils/api';
+import { useState, useEffect, useRef } from 'react';
 
-export default function AppHeader({ page, setPage, lang, setLang, tx, search, onSearch }) {
+export default function AppHeader({ page, setPage, lang, setLang, tx, search, onSearch, onViewItem }) {
   const { user, logout } = useAuth();
-  const NAV = [
-    { k: 'home', l: tx.homeNav },
-    { k: 'post', l: tx.postNav },
-  ];
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [notifs, setNotifs] = useState([]);
+  const notifRef = useRef();
 
-  const btnBase = {
-    padding: '7px 12px', background: 'transparent', border: '1px solid transparent',
-    borderRadius: '99px', fontSize: '12px', fontWeight: '500', color: 'var(--t2)',
-    cursor: 'pointer', transition: 'all 0.15s', whiteSpace: 'nowrap'
+  // Poll unread count every 30s when logged in
+  useEffect(() => {
+    if (!user) { setUnread(0); setNotifs([]); return; }
+    const fetchUnread = async () => {
+      try {
+        const d = await api.getUnreadCount();
+        setUnread(d.count || 0);
+      } catch { /* silent */ }
+    };
+    fetchUnread();
+    const iv = setInterval(fetchUnread, 30000);
+    return () => clearInterval(iv);
+  }, [user]);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    if (!notifOpen) return;
+    const h = (e) => { if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [notifOpen]);
+
+  const openNotifs = async () => {
+    try {
+      const d = await api.getNotifications();
+      setNotifs(d.notifications || []);
+    } catch { /* silent */ }
+    setNotifOpen(!notifOpen);
   };
 
+  const markOne = async (id, itemId, commentId) => {
+    try { await api.markNotifRead(id); setUnread((u) => Math.max(0, u - 1)); } catch {}
+    setNotifOpen(false);
+    if (itemId && onViewItem) {
+      try {
+        const d = await api.getItem(itemId);
+        if (d.item) {
+          // Signal to scroll to specific comment
+          window._scrollToComment = commentId || true;
+          onViewItem(d.item);
+        }
+      } catch { /* ignore */ }
+    }
+  };
+
+  const markAll = async () => {
+    try { await api.markAllNotifRead(); setUnread(0); } catch {}
+    setNotifOpen(false);
+  };
+
+  const formatNotifTime = (ts) => {
+    const d = new Date(ts);
+    const now = new Date();
+    const diff = now - d;
+    if (diff < 3600000) return `${Math.floor(diff / 60000)}m`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)}h`;
+    return d.toLocaleDateString();
+  };
+
+  // Pure CSS noise/grain texture via SVG data URI (tiny size, tiled)
+  const noiseSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E`;
+
   return (
+    <>
+
     <header style={{
-      background: 'rgba(8,8,8,0.94)', backdropFilter: 'blur(20px)',
-      borderBottom: '1px solid var(--bd)', position: 'sticky', top: 0, zIndex: 100,
-      flexShrink: 0
+      position: 'sticky', top: 0, zIndex: 100, flexShrink: 0,
+      borderBottom: '1px solid var(--bd)',
+      backdropFilter: 'blur(20px)',
+      backgroundColor: 'rgba(8,8,8,0.93)',
+      backgroundImage: `
+        url("${noiseSvg}"),
+        radial-gradient(ellipse 80% 70% at 15% 30%, rgba(255,0,144,0.06) 0%, transparent 55%),
+        radial-gradient(ellipse 60% 90% at 85% 70%, rgba(100,0,255,0.05) 0%, transparent 60%)
+      `.replace(/\n\s+/g, ' '),
+      backgroundSize: `
+        200px 200px,
+        100% 100%, 100% 100%
+      `.replace(/\n\s+/g, ' '),
+      backgroundPosition: '0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0',
     }}>
       <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '0 24px', display: 'flex', alignItems: 'center', height: '56px', gap: '12px' }}>
         {/* Logo */}
         <div onClick={() => setPage('home')} style={{ display: 'flex', alignItems: 'center', gap: '9px', flexShrink: 0, cursor: 'pointer' }}>
-          <img src="/uploads/fb_avatar.png" alt="" style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
-          <div style={{ lineHeight: 1 }} className="brand-text">
-            <div style={{ fontSize: '15px', fontFamily: "'Archivo Black', sans-serif", fontWeight: '900', letterSpacing: '-0.02em' }}>FunTrading</div>
-            <div style={{ fontSize: '8px', fontWeight: '600', color: 'var(--pink)', letterSpacing: '0.09em', textTransform: 'uppercase', marginTop: '2px' }}>by FunFusion</div>
-          </div>
+          <img src="/backgroud/logo_FUN.png" alt="FunOshi" style={{ height: '67px', width: 'auto', objectFit: 'contain' }} />
         </div>
 
-        {/* Nav buttons */}
-        <div style={{ display: 'flex', gap: '3px', marginLeft: 'auto', alignItems: 'center' }}>
-          {NAV.map((n) => (
-            <button key={n.k} onClick={() => setPage(n.k)}
-              onMouseEnter={(e) => { if (page !== n.k) { e.currentTarget.style.color = 'var(--t1)'; e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; } }}
-              onMouseLeave={(e) => { if (page !== n.k) { e.currentTarget.style.color = 'var(--t2)'; e.currentTarget.style.background = 'transparent'; } }}
-              style={{
-                ...btnBase,
-                background: page === n.k ? 'rgba(255,0,144,0.1)' : 'transparent',
-                border: `1px solid ${page === n.k ? 'rgba(255,0,144,0.3)' : 'transparent'}`,
-                fontWeight: page === n.k ? '700' : '500',
-                color: page === n.k ? 'var(--pink)' : 'var(--t2)',
-              }}>{n.l}</button>
-          ))}
+        {/* Slogan with inline BUY/SELL buttons */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '32px', fontSize: '12px', color: 'rgba(255,255,255,0.85)', fontWeight: '500', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.04)', borderRadius: '99px', padding: '2px', gap: '0px' }}>
+            <button onClick={() => setPage('home')} {...tactile}
+              onMouseEnter={(e) => { if (page !== 'home') { e.currentTarget.style.color = 'var(--t1)'; } }}
+              onMouseLeave={(e) => { if (page !== 'home') { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; } }}
+              style={{ padding: '3px 10px', border: 'none', borderRadius: '99px', fontSize: '9px', fontWeight: page === 'home' ? '700' : '500', color: page === 'home' ? '#fff' : 'var(--t3)', background: page === 'home' ? 'var(--pink)' : 'transparent', cursor: 'pointer', transition: 'all 0.2s cubic-bezier(0.33, 1, 0.68, 1)', whiteSpace: 'nowrap' }}>BUY</button>
+            <button onClick={() => setPage('post')} {...tactile}
+              onMouseEnter={(e) => { if (page !== 'post') { e.currentTarget.style.color = 'var(--t1)'; } }}
+              onMouseLeave={(e) => { if (page !== 'post') { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; } }}
+              style={{ padding: '3px 10px', border: 'none', borderRadius: '99px', fontSize: '9px', fontWeight: page === 'post' ? '700' : '500', color: page === 'post' ? '#fff' : 'var(--t3)', background: page === 'post' ? 'var(--pink)' : 'transparent', cursor: 'pointer', transition: 'all 0.2s cubic-bezier(0.33, 1, 0.68, 1)', whiteSpace: 'nowrap' }}>SELL</button>
+          </div>
+          <span>merch to fund more merch 🎁🤦</span>
+        </div>
 
+        {/* Spacer to push right controls */}
+        <div style={{ flex: 1, minWidth: '12px' }} />
+
+        {/* Right controls: auth + notif + lang */}
+        <div style={{ display: 'flex', alignItems: 'center' }}>
           {/* Auth: logged-in user avatar vs login button */}
           {user ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '4px' }}>
@@ -59,32 +132,123 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
                 onMouseEnter={(e) => { e.currentTarget.style.boxShadow = '0 0 12px rgba(255,0,144,0.4)'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none'; }}
               >
-                {user.avatar ? <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (user.i || user.name?.charAt(0) || '?')}
+                {user.avatar ? <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <img src={getDefaultAvatar(user.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
               </div>
               <button onClick={() => { logout(); }}
+                {...tactile}
                 onMouseEnter={(e) => { e.currentTarget.style.color = '#fca5a5'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t3)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; }}
                 style={{
-                  ...btnBase, fontSize: '10px', padding: '5px 9px', color: 'var(--t3)',
-                  border: '1px solid var(--bd)', borderRadius: '8px'
+                  fontSize: '10px', padding: '5px 9px', color: 'var(--t3)',
+                  border: '1px solid var(--bd)', borderRadius: '8px',
+                  background: 'transparent', cursor: 'pointer', transition: 'color 0.2s'
                 }}>{tx.logout || '登出'}</button>
             </div>
           ) : (
             <button onClick={() => setPage('auth')}
+              {...tactile}
               onMouseEnter={(e) => { e.currentTarget.style.background = '#e00080'; e.currentTarget.style.boxShadow = '0 0 20px rgba(255,0,144,0.45)'; e.currentTarget.style.transform = 'scale(1.04)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--pink)'; e.currentTarget.style.boxShadow = '0 0 12px rgba(255,0,144,0.28)'; e.currentTarget.style.transform = 'scale(1)'; }}
-              onMouseDown={(e) => { e.currentTarget.style.transform = 'scale(0.95)'; }}
-              onMouseUp={(e) => { e.currentTarget.style.transform = 'scale(1.04)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--pink)'; e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'scale(1)'; }}
               style={{
-                padding: '7px 14px', background: 'var(--pink)', border: 'none', borderRadius: '99px',
+                padding: '7px 14px', borderRadius: '99px', background: 'var(--pink)',
                 fontSize: '12px', fontWeight: '700', color: '#fff', cursor: 'pointer',
-                boxShadow: '0 0 12px rgba(255,0,144,0.28)', whiteSpace: 'nowrap',
-                transition: 'all 0.15s', marginLeft: '4px'
+                border: '1px solid rgba(255,255,255,0.14)',
+                whiteSpace: 'nowrap', marginLeft: '4px', transition: 'all 0.2s cubic-bezier(0.33, 1, 0.68, 1)'
               }}>{tx.loginNav}</button>
           )}
         </div>
 
-        {/* Lang switcher — dropdown */}
+        {/* Notification bell (Novu-style) */}
+        {user && (
+          <div ref={notifRef} style={{ flexShrink: 0, position: 'relative' }}>
+            <button onClick={openNotifs}
+              onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t1)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t2)'; }}
+              style={{
+                width: '34px', height: '34px', borderRadius: '50%',
+                background: notifOpen ? 'rgba(255,255,255,0.06)' : 'transparent',
+                border: '1px solid transparent', color: 'var(--t2)', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: '16px', transition: 'all 0.15s', position: 'relative'
+              }}>
+              🔔
+              {unread > 0 && (
+                <span style={{
+                  position: 'absolute', top: '-2px', right: '-4px',
+                  minWidth: '16px', height: '16px', borderRadius: '99px',
+                  background: 'var(--pink)', color: '#fff', fontSize: '9px', fontWeight: '800',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  padding: '0 4px', boxShadow: '0 0 8px rgba(255,0,144,0.4)'
+                }}>{unread > 99 ? '99+' : unread}</span>
+              )}
+            </button>
+
+            {/* Dropdown */}
+            {notifOpen && (
+              <div style={{
+                position: 'absolute', top: '42px', right: '0',
+                width: '320px', maxHeight: '400px', overflowY: 'auto',
+                background: '#151515', borderRadius: '14px',
+                border: '1px solid rgba(255,255,255,0.1)',
+                boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
+                zIndex: 200, animation: 'scaleIn 0.18s ease',
+              }}>
+                {/* Header */}
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  padding: '12px 16px', borderBottom: '1px solid var(--bd)'
+                }}>
+                  <span style={{ fontSize: '13px', fontWeight: '800', color: 'var(--t1)' }}>
+                    {tx.notifications || 'Notifications'}
+                  </span>
+                  {unread > 0 && (
+                    <button onClick={markAll}
+                      style={{
+                        fontSize: '11px', color: 'var(--pink)', background: 'transparent',
+                        border: 'none', cursor: 'pointer', fontWeight: '600'
+                      }}>{tx.markAllRead || 'Mark all read'}</button>
+                  )}
+                </div>
+
+                {/* List */}
+                {notifs.length === 0 ? (
+                  <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--t3)', fontSize: '13px' }}>
+                    {tx.noNotifications || 'No notifications yet'}
+                  </div>
+                ) : (
+                  <div>
+                    {notifs.map((n) => (
+                      <div key={n.id} onClick={() => markOne(n.id, n.related_item_id, n.comment_id)}
+                        style={{
+                          padding: '11px 16px', cursor: 'pointer', display: 'flex', gap: '10px',
+                          alignItems: 'flex-start', borderBottom: '1px solid rgba(255,255,255,0.04)',
+                          background: n.is_read ? 'transparent' : 'rgba(255,0,144,0.04)',
+                          transition: 'background 0.15s'
+                        }}
+                        onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.background = n.is_read ? 'transparent' : 'rgba(255,0,144,0.04)'; }}
+                      >
+                        {!n.is_read && (
+                          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--pink)', flexShrink: 0, marginTop: '5px' }} />
+                        )}
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: '12px', color: 'var(--t1)', lineHeight: 1.5, marginBottom: '3px' }}>
+                            {n.message}
+                          </div>
+                          <span style={{ fontSize: '10px', color: 'var(--t3)' }}>
+                            {n.type === 'comment' ? '💬 ' : ''}{formatNotifTime(n.created_at)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Lang switcher - dropdown */}
         <div style={{ flexShrink: 0 }}>
           <select value={lang} onChange={(e) => setLang(e.target.value)}
             style={{
@@ -102,5 +266,6 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
         </div>
       </div>
     </header>
+    </>
   );
 }

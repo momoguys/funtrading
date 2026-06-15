@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>代理测试页面</title>
+    <meta charset="UTF-8">
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
+        .status { padding: 10px; margin: 10px 0; border-radius: 5px; }
+        .ok { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        button { padding: 10px 20px; margin: 5px; font-size: 16px; }
+    </style>
+</head>
+<body>
+    <h1>🔍 代理问题测试</h1>
+    <p>这个页面用于测试是否受代理影响</p>
+    
+    <button onclick="testLocalhost()">测试 localhost:5173</button>
+    <button onclick="testBackend()">测试 localhost:3001</button>
+    <button onclick="testNoProxy()">测试（绕过代理）</button>
+    
+    <div id="results"></div>
+    
+    <hr>
+    <h2>📋 说明</h2>
+    <p><strong>如果所有测试都失败</strong>，说明你的浏览器被代理拦截了。</p>
+    <p><strong>解决方案</strong>：</p>
+    <ol>
+        <li><strong>临时关闭代理</strong>：打开代理软件（Clash/Shadowsocks等），点击"关闭系统代理"</li>
+        <li><strong>配置绕过规则</strong>：在代理设置中添加 <code>localhost, 127.0.0.1, ::1</code> 到"绕过代理"列表</li>
+        <li><strong>使用扩展程序</strong>：安装 SwitchyOmega 等扩展，设置规则让 localhost 直连</li>
+    </ol>
+    
+    <script>
+        function log(msg, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `status ${type}`;
+            div.innerHTML = msg;
+            document.getElementById('results').prepend(div);
+        }
+        
+        async function testLocalhost() {
+            log('⏳ 测试 localhost:5173...', 'info');
+            try {
+                const res = await fetch('http://localhost:5173/');
+                if (res.ok) {
+                    log('✅ localhost:5173 成功（前端正常运行）', 'ok');
+                } else {
+                    log(`❌ localhost:5173 失败: ${res.status}`, 'error');
+                }
+            } catch(e) {
+                log(`❌ localhost:5173 错误: ${e.message}`, 'error');
+            }
+        }
+        
+        async function testBackend() {
+            log('⏳ 测试 localhost:3001/api/auth/me...', 'info');
+            try {
+                const res = await fetch('http://localhost:3001/api/auth/me');
+                const data = await res.json();
+                log(`✅ localhost:3001 成功: ${JSON.stringify(data).slice(0, 100)}`, 'ok');
+            } catch(e) {
+                log(`❌ localhost:3001 错误: ${e.message}`, 'error');
+            }
+        }
+        
+        async function testNoProxy() {
+            log('⏳ 测试（使用 no-cors 模式）...', 'info');
+            try {
+                // 尝试使用不同的方法
+                const res = await fetch('http://localhost:5173/', { mode: 'no-cors' });
+                log('✅ no-cors 请求完成（可能无法读取响应内容）', 'ok');
+            } catch(e) {
+                log(`❌ no-cors 错误: ${e.message}`, 'error');
+            }
+        }
+        
+        // 页面加载时自动测试
+        window.onload = () => {
+            log('🚀 页面加载完成，开始自动测试...', 'info');
+            setTimeout(() => {
+                testLocalhost();
+                setTimeout(() => testBackend(), 1000);
+            }, 500);
+        };
+    </script>
+</body>
+</html>

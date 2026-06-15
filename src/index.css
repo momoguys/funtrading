@@ -43,14 +43,35 @@ body {
   .auth-hero { display: none !important; }
   .brand-text { display: none; }
   .search-bar { max-width: 200px !important; }
+  .masonry { gap: 10px !important; }
+}
+@media (max-width: 640px) {
+  .masonry { grid-template-columns: repeat(2, 1fr) !important; }
+  .hide-mobile { display: none !important; }
+  .mc-desc, .mc-series, .mc-city, .mc-badges, .mc-seller-name, .mc-pid, .mc-actions { display: none !important; }
+  .mc-price { font-size: 13px !important; }
+  .mc-title { font-size: 11px !important; -webkit-line-clamp: 2 !important; }
+  .mc-content-pad { padding: 8px 10px 10px !important; }
+  .mc-img-area { padding-top: 90% !important; }
 }
 @media (max-width: 480px) {
+  .masonry { grid-template-columns: repeat(2, 1fr) !important; gap: 8px !important; }
   .search-bar { display: none !important; }
+  .mc-price { font-size: 12px !important; }
+  .mc-title { font-size: 10px !important; }
+  .mc-content-pad { padding: 6px 8px 8px !important; }
 }
 
 /* ── Animations ── */
 @keyframes fadeIn  { from { opacity: 0; } to { opacity: 1; } }
 @keyframes scaleIn { from { opacity: 0; transform: scale(0.93) translateY(10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes commentFlash {
+  0% { box-shadow: 0 0 0 3px rgba(239,68,68,0.6), inset 0 0 0 2px rgba(239,68,68,0.4); }
+  50%, 100% { box-shadow: none; }
+}
+.comment-flash {
+  animation: commentFlash 0.5s ease 3;
+}
 @keyframes confettiFall {
   0%   { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
   100% { opacity: 0; transform: translateY(100vh) rotate(720deg) scale(0.3); }
@@ -73,6 +94,16 @@ body {
   50%  { transform: scale(1); }
   75%  { transform: scale(1.15); }
   100% { transform: scale(1); }
+}
+
+/* ── Reduced motion ── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .mc { animation: none !important; opacity: 1 !important; }
 }
 
 /* ── Card entry animation ── */

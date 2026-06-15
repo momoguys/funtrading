@@ -59,7 +59,7 @@ function AdminPage() {
     return (
       <div style={styles.loginPage}>
         <div style={styles.loginCard}>
-          <h1 style={styles.loginTitle}>FunTrading Admin</h1>
+          <h1 style={styles.loginTitle}>FunOshi Admin</h1>
           <form onSubmit={doLogin} style={styles.form}>
             <input value={username} onChange={e => setUsername(e.target.value)} placeholder="Username" style={styles.input} autoFocus />
             <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="Password" style={styles.input} />
@@ -74,7 +74,7 @@ function AdminPage() {
   return (
     <div style={styles.container}>
       <header style={styles.header}>
-        <span style={styles.brand}>FunTrading Admin</span>
+        <span style={styles.brand}>FunOshi Admin</span>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {TABS.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)} style={{ ...styles.tabBtn, ...(tab === t.id ? styles.tabActive : {}) }}>{t.label}</button>
@@ -843,13 +843,13 @@ function IpsPanel({ token }) {
                 <input value={newRow.nameEn} onChange={e => setNewRow({ ...newRow, nameEn: e.target.value })} onKeyDown={handleNewRowKey} style={inputSmall} placeholder="name *" />
               </td>
               <td style={tdStyle}>
-                <input value={newRow.nameZh} onChange={e => setNewRow({ ...newRow, nameZh: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="可选" />
+                <input value={newRow.nameZh} onChange={e => setNewRow({ ...newRow, nameZh: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="可選" />
               </td>
               <td style={tdStyle}>
                 <input value={newRow.nameVi} onChange={e => setNewRow({ ...newRow, nameVi: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="optional" />
               </td>
               <td style={tdStyle}>
-                <input value={newRow.aliases} onChange={e => setNewRow({ ...newRow, aliases: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="逗号分隔" />
+                <input value={newRow.aliases} onChange={e => setNewRow({ ...newRow, aliases: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="逗號分隔" />
               </td>
               <td style={{ ...tdStyle, textAlign: 'center', color: '#444' }}>--</td>
               <td style={{ ...tdStyle, textAlign: 'center' }}>
@@ -993,11 +993,11 @@ function TagsPanel({ token }) {
   const toggleGroup = (g) => setExpanded(prev => ({ ...prev, [g]: !prev[g] }));
 
   const TAG_GROUPS = [
-    { key: 'type', label: '类型 (Type)', color: '#8b5cf6' },
-    { key: 'scene', label: '场景 (Scene)', color: '#3b82f6' },
+    { key: 'type', label: '類型 (Type)', color: '#8b5cf6' },
+    { key: 'scene', label: '場景 (Scene)', color: '#3b82f6' },
     { key: 'rarity', label: '稀有度 (Rarity)', color: '#f59e0b' },
     { key: 'culture', label: '文化 (Culture)', color: '#10b981' },
-    { key: 'state', label: '状态 (State)', color: '#ec4899' },
+    { key: 'state', label: '狀態 (State)', color: '#ec4899' },
   ];
 
   const tagsByGroup = {};

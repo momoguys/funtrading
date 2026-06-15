@@ -1,1 +1,1 @@
-# funtrading
+# funoshi

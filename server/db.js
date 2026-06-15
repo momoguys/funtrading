@@ -1,6 +1,7 @@
 const initSqlJs = require('sql.js');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const DB_PATH = path.join(__dirname, 'data.db');
 
@@ -173,6 +174,11 @@ async function getDb() {
   // Migration: add group_id column for batch-created items
   try {
     db.run("ALTER TABLE items ADD COLUMN group_id TEXT DEFAULT ''");
+  } catch (e) { /* column exists */ }
+
+  // Migration: add share_code column (encrypted short code for direct links)
+  try {
+    db.run("ALTER TABLE items ADD COLUMN share_code TEXT DEFAULT ''");
   } catch (e) { /* column exists */ }
 
   // Edit history table (tracks all field changes, not just price)
@@ -372,9 +378,16 @@ async function getDb() {
     // Column already exists, ignore
   }
 
+  // Migration: add banned column if it doesn't exist
+  try {
+    db.run('ALTER TABLE users ADD COLUMN banned INTEGER DEFAULT 0');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+
   if (userCount === 0) {
     const bcrypt = require('bcryptjs');
-    const hash = bcrypt.hashSync('Asdf@1234', 10);
+    const hash = bcrypt.hashSync('Asdf@1234', 12);
     const now = new Date().toISOString();
 
     // Insert 8 demo users
@@ -478,9 +491,22 @@ async function getDb() {
       }
       stmt.free();
     }
+    // Backfill share_code for existing items that don't have one
+    const itemsWithoutShareCode = db.exec("SELECT id FROM items WHERE share_code = '' OR share_code IS NULL");
+    if (itemsWithoutShareCode.length > 0) {
+      const ids = itemsWithoutShareCode[0].values;
+      const stmt = db.prepare('UPDATE items SET share_code = ? WHERE id = ?');
+      for (const [id] of ids) {
+        stmt.bind([generateShareCode(), id]);
+        stmt.step();
+        stmt.reset();
+      }
+      stmt.free();
+      console.log(`Backfilled share_code for ${ids.length} items`);
+    }
     saveDb();
   } catch (e) {
-    console.error('Failed to generate UID/PID:', e);
+    console.error('Failed to generate UID/PID/share_code:', e);
   }
 
   return db;
@@ -533,4 +559,21 @@ function runInsert(sql, params = []) {
   return result[0].values[0][0];
 }
 
-module.exports = { getDb, runAndSave, getOne, getAll, runInsert, saveDb, saveDbSync, flushDb };
+// Generate a random, unguessable share code (10 chars, base62, uniform distribution)
+function generateShareCode() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = crypto.randomBytes(10); // 10 bytes for 10 characters
+  let code = '';
+  for (let i = 0; i < 10; i++) {
+    // Uniform distribution: reject values >= 248 to avoid modulo bias
+    // 248 = floor(256 / 62) * 62 — safe max for uniform mod 62
+    let b = bytes[i];
+    while (b >= 248) {
+      b = crypto.randomBytes(1)[0];
+    }
+    code += chars[b % chars.length];
+  }
+  return code;
+}
+
+module.exports = { getDb, runAndSave, getOne, getAll, runInsert, generateShareCode, saveDb, saveDbSync, flushDb };

@@ -8,8 +8,8 @@
 // Email: standard email regex
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Password: min 8 chars, must contain at least one uppercase letter, one lowercase letter, one digit, and one special char
-const RE_PASSWORD = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]).{8,}$/;
+// Password: min 8 chars, at least one letter or digit (Unicode-aware)
+const RE_PASSWORD = /^(?=.*[\p{L}\p{N}]).{8,}$/u;
 
 // Username/Display name: 5-30 chars, allows letters (any script), digits, spaces, underscores, hyphens
 // Supports Vietnamese (e.g. Trần, Nguyễn), Chinese (e.g. 小明), English
@@ -114,7 +114,7 @@ export const isPrice = (v, tx) => {
   const raw = v.trim();
   const n = parseFloat(raw);
   if (isNaN(n) || n < 0) return tx.valPrice;
-  // Valid formats: "0", "0.xx", "123", "123.xx" — no leading zeros like "000999"
+  // Valid formats: "0", "0.xx", "123", "123.xx" - no leading zeros like "000999"
   if (!/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/.test(raw)) return tx.valPriceFmt || tx.valPrice;
   if (n > 999999999) return tx.valPriceMax;
   return true;

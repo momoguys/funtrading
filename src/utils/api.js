@@ -1,17 +1,34 @@
 const API_BASE = '/api';
 
+// Read CSRF token from cookie (httpOnly: false, readable by JS)
+function getCsrfToken() {
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/);
+  return match ? match[1] : '';
+}
+
 async function request(path, options = {}) {
   const headers = { ...options.headers };
   if (options.body && !(options.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(`${API_BASE}${path}`, { 
-    ...options, 
+  // CSRF token required for any mutating (non-GET) request
+  const method = (options.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    headers['x-csrf-token'] = getCsrfToken();
+  }
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
     headers,
     credentials: 'include' // Include cookies for httpOnly auth
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  if (!res.ok) {
+    if (res.status === 401) {
+      // Cookie 已失效或不匹配，通知 AuthContext 登出
+      window.dispatchEvent(new CustomEvent('funoshi-auth-fail', { detail: { path } }));
+    }
+    throw new Error(data.error || 'Request failed');
+  }
   return data;
 }
 
@@ -36,11 +53,19 @@ export const api = {
     const qs = new URLSearchParams(params).toString();
     return request(`/items${qs ? '?' + qs : ''}`);
   },
+  getItemsPaginated: (params = {}) => {
+    const { page = 1, limit = 20, ...rest } = params;
+    const qs = new URLSearchParams({ ...rest, page, limit }).toString();
+    return request(`/items${qs ? '?' + qs : ''}`);
+  },
   getItem: (id) => request(`/items/${id}`),
+  getItemByCode: (code) => request(`/items/by-code/${encodeURIComponent(code)}`),
+  getItemGroup: (id) => request(`/items/${id}/group`),
   createItem: (body) => request('/items', { method: 'POST', body: JSON.stringify(body) }),
   updateItem: (id, body) => request(`/items/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteItem: (id) => request(`/items/${id}`, { method: 'DELETE' }),
   updateItemStatus: (id, status, reason) => request(`/items/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, reason }) }),
+  refreshItem: (id) => request(`/items/${id}/refresh`, { method: 'POST' }),
   getPriceHistory: (id) => request(`/items/${id}/price-history`),
   getEditHistory: (id) => request(`/items/${id}/edit-history`),
   uploadItemImage: (id, file) => {
@@ -66,8 +91,27 @@ export const api = {
   addFavorite: (itemId) => request('/favorites', { method: 'POST', body: JSON.stringify({ itemId }) }),
   removeFavorite: (itemId) => request(`/favorites/${itemId}`, { method: 'DELETE' }),
 
-  // Data-driven: categories, IPs, tags
+  // Data-driven: categories, IPs, tags, cities
   getCategories: () => request('/categories'),
   getIps: () => request('/ips'),
   getTags: () => request('/tags'),
+  getCities: () => request('/cities'),
+
+  // Item comments (Commento-style)
+  getComments: (itemId) => request(`/items/${itemId}/comments`),
+  addComment: (itemId, content, parentId) => request(`/items/${itemId}/comments`, { method: 'POST', body: JSON.stringify({ content: content, parentId: parentId || null }) }),
+  deleteComment: (commentId) => request(`/comments/${commentId}`, { method: 'DELETE' }),
+
+  // Notifications (Novu-style)
+  getNotifications: () => request('/notifications'),
+  getUnreadCount: () => request('/notifications/unread-count'),
+  markNotifRead: (id) => request(`/notifications/${id}/read`, { method: 'PATCH' }),
+  markAllNotifRead: () => request('/notifications/read-all', { method: 'PATCH' }),
+
+  // P2P Chat
+  getMessages: (peerId) => request(`/chat/${peerId}`),
+  getConversations: () => request('/chat/conversations'),
+  sendMessage: (to, content) => request('/messages', { method: 'POST', body: JSON.stringify({ to, content }) }),
+  getUnreadMsgCount: () => request('/messages/unread'),
+  markChatRead: (peerId) => request(`/chat/${peerId}/read`, { method: 'PATCH' }),
 };
