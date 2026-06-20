@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { FabricImage, Canvas, PencilBrush, IText, Rect } from 'fabric';
+import * as fabric from 'fabric';
 
 /* ── Fabric.js Image Editor Modal (v7) ── */
 export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
@@ -18,6 +18,8 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
   const [brushWidth, setBrushWidth] = useState(3);
   const [textColor, setTextColor] = useState('#ffffff');
   const [textSize, setTextSize] = useState(24);
+  const [textInput, setTextInput] = useState('');
+  const MAX_TEXT_LENGTH = 15;
 
   // ── Helper functions (must be defined BEFORE useEffect) ──
   const fitImageToCanvas = (fc, img) => {
@@ -40,7 +42,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
     if (!img || !fc) return;
     const iw = img.width * img.scaleX;
     const ih = img.height * img.scaleY;
-    const clipRect = new Rect({
+    const clipRect = new fabric.Rect({
       left: img.left,
       top: img.top,
       width: iw,
@@ -62,7 +64,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
     const w = (container && container.clientWidth > 100) ? Math.min(container.clientWidth - 32, 800) : 700;
     const h = (window.innerHeight > 360) ? Math.min(window.innerHeight - 260, 520) : 400;
 
-    const fc = new Canvas(canvasRef.current, {
+    const fc = new fabric.Canvas(canvasRef.current, {
       width: w,
       height: h,
       backgroundColor: '#1a1a1a',
@@ -72,14 +74,14 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
     fabricCanvas.current = fc;
 
     // Configure brush (must create PencilBrush manually in v7)
-    fc.freeDrawingBrush = new PencilBrush(fc);
+    fc.freeDrawingBrush = new fabric.PencilBrush(fc);
     fc.freeDrawingBrush.color = brushColor;
     fc.freeDrawingBrush.width = brushWidth;
 
     // Load image
     if (imageFile) {
       const url = URL.createObjectURL(imageFile);
-      FabricImage.fromURL(url).then((img) => {
+      fabric.Image.fromURL(url).then((img) => {
         fabricImage.current = img;
         fitImageToCanvas(fc, img);
         fc.add(img);
@@ -183,6 +185,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
       }
       // Use native DOM click so we bypass Fabric.js event filtering
       const handleCanvasClick = (e) => {
+        if (!textInput.trim()) return; // Require text input
         const rect = canvasEl.getBoundingClientRect();
         const scaleX = fc.getWidth() / rect.width;
         const scaleY = fc.getHeight() / rect.height;
@@ -190,7 +193,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
           x: (e.clientX - rect.left) * scaleX,
           y: (e.clientY - rect.top) * scaleY,
         };
-        const text = new IText('雙擊編輯文字', {
+        const text = new fabric.IText(textInput, {
           left: pointer.x,
           top: pointer.y,
           fill: textColor,
@@ -204,8 +207,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
         fc.add(text);
         fc.setActiveObject(text);
         fc.requestRenderAll();
-        text.enterEditing();
-        text.selectAll();
+        setTextInput(''); // Clear input after adding text
         setTextMode(false);
       };
       canvasEl.addEventListener('click', handleCanvasClick);
@@ -224,7 +226,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
         fc.requestRenderAll();
       }
     }
-  }, [textMode, textColor, textSize]);
+  }, [textMode, textInput, textColor, textSize]);
 
   const handleRotate = (deg) => {
     setRotation((r) => (r + deg) % 360);
@@ -300,6 +302,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           padding: '14px 20px', borderBottom: '1px solid var(--bd)',
+          flexShrink: 0,
         }}>
           <div style={{ fontSize: '15px', fontWeight: '700' }}>
             {tx?.editImage || '編輯圖片'}
@@ -312,18 +315,19 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
           }}>×</button>
         </div>
 
-        {/* Canvas Area */}
+        {/* Canvas Area - scrollable on small screens */}
         <div style={{
           flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          padding: '16px', overflow: 'hidden', minHeight: '300px',
+          padding: '16px', overflow: 'auto', minHeight: '180px',
         }}>
           <canvas ref={canvasRef} />
         </div>
 
-        {/* Toolbar */}
+        {/* Toolbar - scrollable on small screens */}
         <div style={{
           padding: '12px 20px', borderTop: '1px solid var(--bd)',
           display: 'flex', flexDirection: 'column', gap: '10px',
+          overflowY: 'auto', flexShrink: 0, maxHeight: '40vh',
         }}>
           {/* Row 1: Transform buttons */}
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -332,8 +336,7 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
             <ToolBtn icon="⇔" label={tx?.flipH || '水平翻轉'} onClick={handleFlipH} active={flipH} />
             <ToolBtn icon="⇕" label={tx?.flipV || '垂直翻轉'} onClick={handleFlipV} active={flipV} />
             <ToolBtn icon="✎" label={tx?.draw || '塗鴉'} onClick={() => setDrawingMode(!drawingMode)} active={drawingMode} />
-            {/* Text mode temporarily disabled */}
-            {/* <ToolBtn icon="T" label={tx?.text || '文字'} onClick={() => setTextMode(!textMode)} active={textMode} /> */}
+            <ToolBtn icon="T" label={tx?.text || '文字'} onClick={() => setTextMode(!textMode)} active={textMode} />
             <ToolBtn icon="↺" label={tx?.reset || '重置'} onClick={handleReset} />
 
             <div style={{ flex: 1 }} />
@@ -364,27 +367,41 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
 
           {/* Row 3: Text tools (shown when text mode is active) */}
           {textMode && (
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <label style={{ fontSize: '11px', color: 'var(--t3)' }}>{tx?.textColor || '文字顏色'}:</label>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                type="text"
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value.slice(0, MAX_TEXT_LENGTH))}
+                placeholder={tx?.enterText || '輸入文字...'}
+                maxLength={MAX_TEXT_LENGTH}
+                style={{
+                  flex: '1', minWidth: '120px', padding: '8px 12px',
+                  background: 'var(--s2)', border: '1px solid var(--bd)',
+                  borderRadius: '8px', fontSize: '13px', color: 'var(--t1)',
+                  outline: 'none', fontFamily: 'inherit',
+                }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.target.blur(); } }}
+              />
+              <span style={{ fontSize: '10px', color: 'var(--t3)' }}>
+                {textInput.length}/{MAX_TEXT_LENGTH}
+              </span>
+              <label style={{ fontSize: '11px', color: 'var(--t3)' }}>{tx?.textColor || '顏色'}:</label>
               <input
                 type="color"
                 value={textColor}
                 onChange={(e) => setTextColor(e.target.value)}
                 style={{ width: '30px', height: '24px', border: 'none', background: 'none', cursor: 'pointer' }}
               />
-              <label style={{ fontSize: '11px', color: 'var(--t3)' }}>{tx?.textSize || '文字大小'}:</label>
+              <label style={{ fontSize: '11px', color: 'var(--t3)' }}>{tx?.textSize || '大小'}:</label>
               <input
                 type="range"
                 min="12"
                 max="72"
                 value={textSize}
                 onChange={(e) => setTextSize(+e.target.value)}
-                style={{ width: '80px', accentColor: 'var(--pink)', cursor: 'pointer' }}
+                style={{ width: '60px', accentColor: 'var(--pink)', cursor: 'pointer' }}
               />
-              <span style={{ fontSize: '10px', color: 'var(--t2)', width: '20px' }}>{textSize}</span>
-              <span style={{ fontSize: '10px', color: 'var(--t2)', marginLeft: '8px' }}>
-                {tx?.clickToAdd || '點擊畫布新增文字'}
-              </span>
+              <span style={{ fontSize: '10px', color: 'var(--t2)' }}>{textSize}px</span>
             </div>
           )}
 
@@ -395,10 +412,11 @@ export default function ImageEditor({ open, imageFile, onSave, onClose, tx }) {
           </div>
         </div>
 
-        {/* Footer */}
+        {/* Footer - always visible */}
         <div style={{
           display: 'flex', gap: '10px', justifyContent: 'flex-end',
           padding: '12px 20px', borderTop: '1px solid var(--bd)',
+          flexShrink: 0,
         }}>
           <button onClick={onClose} style={{
             padding: '9px 22px', background: 'var(--s2)', border: '1px solid var(--bd)',

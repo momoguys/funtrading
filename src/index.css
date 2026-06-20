@@ -1,5 +1,29 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+html, body {
+  /* ✅ 防止 iOS 横竖屏切换时自动调整文字大小 */
+  -webkit-text-size-adjust: 100%;
+  /* ✅ 防止 iOS 上点击 input 缩放 */
+  text-size-adjust: 100%;
+  /* ✅ 改善触摸响应 */
+  -webkit-tap-highlight-color: rgba(255, 0, 144, 0.1);
+  /* ✅ 平滑滚动 */
+  scroll-behavior: smooth;
+}
+
+/* ✅ 所有可点击元素优化触摸 */
+button, a, [role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ✅ input/textarea 在 iOS 上禁用缩放（需 font-size >= 16px） */
+@media (max-width: 768px) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+}
+
 :root {
   --bg: #0a0a0a;
   --s1: #111;
@@ -14,7 +38,7 @@
 }
 
 body {
-  font-family: 'Noto Sans TC', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
   background: var(--bg);
   color: var(--t1);
   min-height: 100vh;
@@ -60,6 +84,321 @@ body {
   .mc-price { font-size: 12px !important; }
   .mc-title { font-size: 10px !important; }
   .mc-content-pad { padding: 6px 8px 8px !important; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   移动端响应式补丁 - Comprehensive Mobile Responsive
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* 移动端隐藏桌面端侧边栏 toggle 按钮（用 Header 的汉堡菜单替代） */
+@media (max-width: 768px) {
+  .sidebar-toggle-arrow { display: none !important; }
+}
+
+/* 平板及以下（≤ 1024px） */
+@media (max-width: 1024px) {
+  /* 调整主内容宽度 */
+  .masonry { gap: 14px !important; }
+}
+
+/* 平板竖屏（≤ 768px） */
+@media (max-width: 768px) {
+  /* ── Header 优化 ── */
+  .app-header {
+    padding: 0 12px !important;
+    height: 50px !important;
+    gap: 8px !important;
+  }
+  .app-header .header-logo {
+    height: 42px !important;
+  }
+  .app-header .header-slogan {
+    display: none !important;
+  }
+  .app-header .header-buy-sell {
+    margin-left: 8px !important;
+  }
+
+  /* ── 首页主区域 ── */
+  .home-page-root {
+    flex-direction: column !important;
+  }
+  .home-sidebar {
+    position: fixed !important;
+    top: 50px !important; /* header height */
+    left: 0 !important;
+    bottom: 0 !important;
+    z-index: 200 !important;
+    background: #0a0a0a !important;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5) !important;
+  }
+  .home-sidebar-closed {
+    transform: translateX(-100%) !important;
+    width: 0 !important;
+  }
+  .home-main {
+    width: 100% !important;
+    padding: 0 !important;
+  }
+  .home-search-bar {
+    padding: 10px 12px !important;
+  }
+  .home-search-input {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  .home-masonry-container {
+    padding: 12px !important;
+  }
+  .sidebar-backdrop {
+    position: fixed !important;
+    top: 56px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.6);
+    z-index: 199;
+    animation: fadeIn 0.2s ease;
+  }
+  /* ── 详情页 ── */
+  .item-page-content {
+    padding: 12px !important;
+  }
+  .item-page-gallery {
+    flex-direction: column !important;
+  }
+  .item-page-thumbnails {
+    flex-direction: row !important;
+    width: 100% !important;
+    overflow-x: auto !important;
+    height: 60px !important;
+  }
+  .item-page-thumb {
+    flex-shrink: 0 !important;
+  }
+  .item-page-title-row {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .item-page-title {
+    font-size: 18px !important;
+    width: 100% !important;
+  }
+  .item-page-share-btn {
+    align-self: flex-start !important;
+    margin-top: 0 !important;
+  }
+  .item-page-meta-bar {
+    gap: 4px !important;
+  }
+  .item-page-meta-bar > span,
+  .item-page-meta-bar > div {
+    font-size: 10px !important;
+    padding: 2px 7px !important;
+  }
+  .item-page-content-row {
+    flex-direction: column !important;
+    gap: 16px !important;
+  }
+
+  /* ── 聊天浮窗 ── */
+  .chat-fab-panel {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+    border: none !important;
+  }
+  .chat-fab-button {
+    bottom: 70px !important;
+    right: 14px !important;
+  }
+  /* 聊天窗口打开时，隐藏 FAB 按钮 */
+  .chat-fab-root > .chat-fab-panel + .chat-fab-button,
+  .chat-fab-root .chat-fab-button {
+    transition: opacity 0.2s ease;
+  }
+
+  /* ── Footer 优化 ── */
+  .footer-bar {
+    padding: 5px 12px !important;
+    gap: 10px !important;
+    font-size: 10px;
+  }
+  .footer-text { font-size: 9.5px !important; }
+  .footer-link { font-size: 9.5px !important; }
+
+  /* ── 发布页 ── */
+  .post-page-form {
+    padding: 12px !important;
+  }
+  .post-page-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  /* Ensure price row (currency select + price input) wraps properly on small screens */
+  .post-page-price-row {
+    flex-wrap: wrap !important;
+  }
+  .post-page-price-row > select {
+    flex: 0 0 auto !important;
+  }
+  .post-page-price-row > input {
+    flex: 1 1 100px !important;
+    min-width: 0 !important;
+  }
+
+  /* ── 通用 Modal ── */
+  .modal-container {
+    padding: 12px !important;
+  }
+  .modal-content {
+    max-width: 100% !important;
+    padding: 20px 16px !important;
+  }
+
+  /* ── AuthPage ── */
+  .auth-page-root {
+    padding: 12px !important;
+    align-items: flex-start !important;
+    padding-top: 60px !important;
+  }
+  .auth-page-root > div:nth-child(2) {
+    max-width: 100% !important;
+  }
+}
+
+/* 手机横屏及以下（≤ 640px） */
+@media (max-width: 640px) {
+  .app-header {
+    height: 48px !important;
+    padding: 0 8px !important;
+  }
+  .app-header .header-logo {
+    height: 36px !important;
+  }
+  .home-sidebar {
+    top: 48px !important;
+  }
+
+  /* 商品卡 2 列布局，缩小内边距 */
+  .masonry {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+  }
+
+  /* 详情页标题 */
+  .item-page-title {
+    font-size: 16px !important;
+  }
+  .item-page-price {
+    font-size: 20px !important;
+  }
+
+  /* 评论列表 */
+  .comment-card {
+    padding: 10px !important;
+  }
+  .comment-card-avatar {
+    width: 32px !important;
+    height: 32px !important;
+  }
+}
+
+/* 小屏手机（≤ 480px） */
+@media (max-width: 480px) {
+  .app-header {
+    height: 46px !important;
+    padding: 0 6px !important;
+    gap: 4px !important;
+  }
+  .app-header .header-logo {
+    height: 32px !important;
+  }
+  .home-sidebar {
+    top: 46px !important;
+    width: 240px !important;
+  }
+
+  .home-search-bar {
+    padding: 8px !important;
+  }
+
+  .masonry {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 6px !important;
+  }
+
+  /* 隐藏次要文案 */
+  .app-header .header-byline {
+    display: none !important;
+  }
+
+  /* Footer 单行 */
+  .footer-bar {
+    padding: 4px 8px !important;
+    gap: 8px !important;
+  }
+
+  /* 详情页价格区 */
+  .item-page-action-row {
+    flex-direction: column !important;
+  }
+  .item-page-action-row > button {
+    width: 100% !important;
+  }
+
+  /* Item page bottom bar - fixed on mobile */
+  .item-page-bottom-bar {
+    position: fixed !important;
+    padding: 12px 16px !important;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+/* 超小屏（≤ 380px，iPhone SE 等） */
+@media (max-width: 380px) {
+  .app-header .header-buy-sell button {
+    padding: 2px 6px !important;
+    font-size: 8px !important;
+  }
+  .masonry {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ── 横屏（landscape）适配 ── */
+@media (max-height: 500px) and (orientation: landscape) {
+  .home-sidebar {
+    top: 46px !important;
+  }
+  .chat-fab-panel {
+    bottom: 0 !important;
+    top: 46px !important;
+    height: calc(100vh - 46px) !important;
+  }
+}
+
+/* ── 安全区域（iPhone 刘海屏） ── */
+@supports (padding: env(safe-area-inset-top)) {
+  .app-header {
+    padding-top: env(safe-area-inset-top) !important;
+    height: calc(46px + env(safe-area-inset-top)) !important;
+  }
+  .home-sidebar {
+    top: calc(46px + env(safe-area-inset-top)) !important;
+  }
+  .footer-bar {
+    padding-bottom: calc(5px + env(safe-area-inset-bottom)) !important;
+  }
+  .chat-fab-button {
+    bottom: calc(70px + env(safe-area-inset-bottom)) !important;
+  }
 }
 
 /* ── Animations ── */

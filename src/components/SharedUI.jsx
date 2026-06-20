@@ -54,12 +54,19 @@ export function FInput({ label, textarea, rows, style: s, disabled, ...rest }) {
     transition: 'border-color 0.2s', cursor: disabled ? 'not-allowed' : 'text',
     opacity: disabled ? 0.55 : 1, ...(s || {})
   };
+  const handleFocus = (e) => {
+    if (!disabled) {
+      Object.assign(e.target.style, fo);
+      // Scroll element to center of viewport
+      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
   return (
     <div style={{ marginBottom: '13px' }}>
       {label && <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '5px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{label}</label>}
       {textarea
-        ? <textarea rows={rows || 4} disabled={disabled} {...rest} style={bs} onFocus={(e) => { if (!disabled) Object.assign(e.target.style, fo); }} onBlur={(e) => { if (!disabled) Object.assign(e.target.style, bl); }} />
-        : <input disabled={disabled} {...rest} style={bs} onFocus={(e) => { if (!disabled) Object.assign(e.target.style, fo); }} onBlur={(e) => { if (!disabled) Object.assign(e.target.style, bl); }} />
+        ? <textarea rows={rows || 4} disabled={disabled} {...rest} style={bs} onFocus={handleFocus} onBlur={(e) => { if (!disabled) Object.assign(e.target.style, bl); }} />
+        : <input disabled={disabled} {...rest} style={bs} onFocus={handleFocus} onBlur={(e) => { if (!disabled) Object.assign(e.target.style, bl); }} />
       }
     </div>
   );
@@ -136,6 +143,14 @@ export function SafetyModal({ item, tx, onClose }) {
   const seller = item.s || item.seller || {};
   const g = item.g || item.gradient || ['#333', '#555'];
 
+  // Handle chat with seller
+  const handleChat = () => {
+    window.dispatchEvent(new CustomEvent('funoshi-open-chat', {
+      detail: { id: seller.id, name: seller.name, avatar: seller.avatar, color: seller.color }
+    }));
+    onClose();
+  };
+
   return (
     <div onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} style={{
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(8px)',
@@ -166,7 +181,11 @@ export function SafetyModal({ item, tx, onClose }) {
         <div style={{ padding: '18px 22px 22px' }}>
           {/* Item preview */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', background: 'var(--s2)', borderRadius: '10px', border: '1px solid var(--bd)', marginBottom: '14px' }}>
-            <div style={{ width: '36px', height: '36px', borderRadius: '8px', flexShrink: 0, background: `linear-gradient(135deg,${g[0]},${g[1]})` }} />
+            <div style={{ width: '36px', height: '36px', borderRadius: '8px', flexShrink: 0, background: `linear-gradient(135deg,${g[0]},${g[1]})`, overflow: 'hidden' }}>
+              {item.images && item.images.length > 0 ? (
+                <img src={item.images[0]} alt="" draggable="false" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              ) : null}
+            </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: '13px', fontWeight: '700', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
               <div style={{ fontSize: '12px', color: 'var(--t2)', marginTop: '1px' }}>{item.price} · {item.cond || item.condition}</div>
@@ -218,6 +237,22 @@ export function SafetyModal({ item, tx, onClose }) {
                   <div style={{ fontSize: '13px', fontWeight: '700', marginBottom: '2px' }}>{seller.name}</div>
                   <TrustBadge s={seller} vTx={tx.verified} compact />
                 </div>
+                {/* Chat with Seller button */}
+                <button
+                  onClick={handleChat}
+                  style={{
+                    marginLeft: 'auto', padding: '6px 12px', borderRadius: '8px',
+                    background: 'rgba(255,0,144,0.18)', border: '1px solid rgba(255,0,144,0.35)',
+                    color: 'var(--pink)', fontSize: '12px', fontWeight: '700',
+                    cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px',
+                    flexShrink: 0,
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.17L4 17.17V4h16v12z"/>
+                  </svg>
+                  Chat
+                </button>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 {seller.fb && (

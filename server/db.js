@@ -241,6 +241,7 @@ async function getDb() {
     FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE
   )`);
   try { db.run('ALTER TABLE messages ADD COLUMN is_read INTEGER DEFAULT 0'); } catch (e) { /* exists */ }
+  try { db.run("ALTER TABLE messages ADD COLUMN type TEXT DEFAULT 'text'"); } catch (e) { /* exists */ }
 
   // ── Novu-style in-app notifications ──
   db.run(`CREATE TABLE IF NOT EXISTS notifications (
@@ -382,6 +383,13 @@ async function getDb() {
   // Migration: add banned column if it doesn't exist
   try {
     db.run('ALTER TABLE users ADD COLUMN banned INTEGER DEFAULT 0');
+  } catch (e) {
+    // Column already exists, ignore
+  }
+
+  // Migration: add last_seen column for online status
+  try {
+    db.run('ALTER TABLE users ADD COLUMN last_seen TEXT DEFAULT ""');
   } catch (e) {
     // Column already exists, ignore
   }

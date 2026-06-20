@@ -25,7 +25,11 @@ export default function ChatBox({ peer, tx, onClose, standalone, style: extStyle
   // Auto-scroll
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs]);
 
-  // WebSocket — receive only (auth via cookie)
+  // Keep peer ref for WebSocket callback
+  const peerRef = useRef(null);
+  useEffect(() => { peerRef.current = peer; }, [peer]);
+
+  // WebSocket — receive only (auth via cookie) - single connection per user session
   useEffect(() => {
     if (!user) return;
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -33,19 +37,26 @@ export default function ChatBox({ peer, tx, onClose, standalone, style: extStyle
     sock.onmessage = (e) => {
       try {
         const m = JSON.parse(e.data);
-        if (m.type === 'msg' && m.from === peer?.id) {
+        if (m.type === 'msg' && m.from === peerRef.current?.id) {
           // Real-time incoming message
           setMsgs((p) => [...p, m]);
         }
       } catch {}
     };
     return () => { sock.close(); };
-  }, [user, peer?.id]);
+  }, [user]);
 
   // Send via HTTP (works even if peer offline)
   const send = async () => {
     const t = text.trim();
     if (!t || !peer) return;
+    
+    // Prevent self-chat
+    if (peer.id === user.id) {
+      alert(tx.cannotChatSelf || "You cannot send messages to yourself");
+      return;
+    }
+    
     setSending(true);
     setText('');
     // Optimistic: add to UI immediately
@@ -110,17 +121,23 @@ export default function ChatBox({ peer, tx, onClose, standalone, style: extStyle
       <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
         {msgs.map((m, i) => {
           const mine = m.sender_id === user.id || m.from === user.id;
+          const isImage = m.type === 'image' || m.mediaType === 'image' || m.content?.startsWith('/uploads/');
           return (
             <div key={m.id || `opt-${i}`} style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
               <div style={{
-                maxWidth: '80%', padding: '8px 12px', borderRadius: '14px',
+                maxWidth: '80%', padding: isImage ? '4px' : '8px 12px', borderRadius: '14px',
                 background: mine ? 'var(--pink)' : 'rgba(255,255,255,0.06)',
                 color: mine ? '#fff' : 'var(--t1)', fontSize: '13px',
                 lineHeight: 1.45, wordBreak: 'break-word',
                 borderBottomRightRadius: mine ? '4px' : '14px',
                 borderBottomLeftRadius: mine ? '14px' : '4px',
               }}>
-                <div>{m.content}</div>
+                {isImage ? (
+                  <img src={m.content} alt="" style={{ display: 'block', maxWidth: '100%', maxHeight: '200px', borderRadius: '10px', cursor: 'pointer' }}
+                    onClick={(e) => { e.stopPropagation(); window.open(m.content, '_blank'); }} />
+                ) : (
+                  <div>{m.content}</div>
+                )}
                 <div style={{ fontSize: '9px', opacity: 0.5, textAlign: 'right', marginTop: '2px' }}>
                   {fmt(m.created_at || m.createdAt)}
                 </div>

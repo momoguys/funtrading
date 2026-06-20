@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env'), override: true });
 
 const express = require('express');
 const cors = require('cors');
@@ -78,19 +78,57 @@ function setCsrfCookie(res) {
 function csrfMiddleware(req, res, next) {
   // Only validate mutating methods
   const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
-  if (safeMethods.includes(req.method)) return next();
+  
+  // For safe methods, set CSRF cookie if not present (refresh token)
+  if (safeMethods.includes(req.method)) {
+    // Only set if user is authenticated (has ft_token cookie)
+    if (req.cookies?.ft_token && !req.cookies?.csrf_token) {
+      console.log('[CSRF] Setting CSRF cookie for authenticated user');
+      setCsrfCookie(res);
+    }
+    return next();
+  }
+  
   // Skip for WebSocket upgrade
   if (req.headers.upgrade) return next();
+  
   // Exempt auth entry points (no cookie yet for new users) and logout (safe)
   const exemptPaths = ['/api/auth/register', '/api/auth/login', '/api/admin/login', '/api/auth/logout'];
   if (exemptPaths.includes(req.path)) return next();
+  
   // Admin routes use their own admin_token cookie; skip CSRF for all admin endpoints
   if (req.path.startsWith('/api/admin/')) return next();
+  
   const cookieToken = req.cookies?.csrf_token;
   const headerToken = req.headers['x-csrf-token'];
-  if (!cookieToken || !headerToken || cookieToken !== headerToken) {
-    return res.status(403).json({ error: 'CSRF validation failed' });
+  
+  console.log('[CSRF] Validating request:', {
+    method: req.method,
+    path: req.path,
+    hasCookieToken: !!cookieToken,
+    hasHeaderToken: !!headerToken,
+    tokensMatch: cookieToken === headerToken
+  });
+  
+  // For debugging: temporarily skip validation if cookie token exists
+  if (!cookieToken) {
+    console.log('[CSRF] Validation FAILED - no cookie token');
+    setCsrfCookie(res);
+    return res.status(403).json({ error: 'CSRF validation failed. No cookie token.' });
   }
+  
+  if (!headerToken) {
+    console.log('[CSRF] Validation FAILED - no header token');
+    setCsrfCookie(res);
+    return res.status(403).json({ error: 'CSRF validation failed. No header token.' });
+  }
+  
+  if (cookieToken !== headerToken) {
+    console.log('[CSRF] Validation FAILED - tokens do not match');
+    setCsrfCookie(res);
+    return res.status(403).json({ error: 'CSRF validation failed. Tokens do not match.' });
+  }
+  
   next();
 }
 
@@ -151,26 +189,44 @@ function detectRealMime(filePath) {
 // ── Security Middleware ──
 const isProduction = IS_PRODUCTION;
 app.use(helmet({
-  contentSecurityPolicy: isProduction ? {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      scriptSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", "data:", "https:"],
-      connectSrc: ["'self'", "ws:", "wss:"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com"],
-      objectSrc: ["'none'"],
-      mediaSrc: ["'self'"],
-      frameSrc: ["'none'"],
-    },
-    upgradeInsecureRequests: null, // 自签名证书不强制升级 HTTP→HTTPS
-  } : false,
+  contentSecurityPolicy: false, // 自定义 CSP（无 HTTPS 证书，不强制升级）
   crossOriginResourcePolicy: { policy: "cross-origin" },
-  hsts: false, // 自签名证书不启用 HSTS（避免浏览器强制 HTTPS 导致无法访问）
+  hsts: false, // 自签名证书不启用 HSTS
+  crossOriginOpenerPolicy: false, // 避免 COOP 警告
+  originAgentCluster: false, // 避免 OAC 警告
 }));
+
+// 自定义 CSP 中间件（不强制 HTTPS 升级）
+app.use((req, res, next) => {
+  if (isProduction) {
+    res.setHeader('Content-Security-Policy', [
+      "default-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "script-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: https:",
+      "connect-src 'self' ws: wss:",
+      "font-src 'self'",
+      "object-src 'none'",
+      "media-src 'self'",
+      "frame-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'self'",
+    ].join('; '));
+  }
+  next();
+});
 
 // Cookie parser (needed for req.cookies)
 app.use(cookieParser());
+
+// Debug middleware to track cookies
+app.use((req, res, next) => {
+  console.log(`[DEBUG] ${req.method} ${req.path}`);
+  console.log(`[DEBUG] Cookies:`, req.cookies);
+  console.log(`[DEBUG] Headers['x-csrf-token']:`, req.headers['x-csrf-token']);
+  next();
+});
 
 // CORS: restrict in production
 const corsOriginsRaw = (process.env.CORS_ORIGINS || '').trim();
@@ -179,7 +235,11 @@ const allowedOrigins = IS_PRODUCTION
     ? (() => { console.warn('[Security] Wildcard CORS blocked in production. Set CORS_ORIGINS to specific domain(s).'); return false; })()
     : corsOriginsRaw.split(',').map(s => s.trim())
   : true;
-app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use(cors({ 
+  origin: allowedOrigins, 
+  credentials: true,
+  exposedHeaders: ['set-cookie'] // Ensure cookies are exposed to client
+}));
 
 // Body parser with size limit
 app.use(express.json({ limit: '1mb' }));
@@ -217,6 +277,21 @@ app.use('/api/admin/login', authLimiter);
 // Setup admin routes
 setupAdminRoutes(app);
 
+// Security: Block access to sensitive files
+app.use((req, res, next) => {
+  const sensitivePaths = [
+    '/server/', '/.env', '/package.json', '/node_modules/',
+    '/data.db', '/.git/', '/README.md', '/.gitignore'
+  ];
+  const reqPath = req.path.toLowerCase();
+  for (const path of sensitivePaths) {
+    if (reqPath.includes(path)) {
+      return res.status(403).send('Forbidden');
+    }
+  }
+  next();
+});
+
 // Serve uploaded files (primary: server writes here)
 const uploadsDir = path.join(__dirname, '..', 'public', 'uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
@@ -231,6 +306,14 @@ if (fs.existsSync(origUploads)) {
 // Serve built frontend (dist/) for production
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
+  // HTML 永不缓存（确保部署后用户能立即看到新版本）
+  app.use((req, res, next) => {
+    if (req.path === '/' || req.path.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+    }
+    next();
+  });
   app.use(express.static(distDir, { maxAge: IS_PRODUCTION ? '7d' : '0', etag: true }));
   app.get('/admin', (req, res) => {
     const adminHtml = path.join(distDir, 'admin.html');
@@ -386,6 +469,10 @@ app.post('/api/auth/login', (req, res) => {
     // Successful login — clear attempts
     clearLoginAttempts(email);
 
+    // Update last_seen timestamp
+    const now = new Date().toISOString();
+    runAndSave('UPDATE users SET last_seen = ? WHERE id = ?', [now, user.id]);
+
     const token = generateToken(user.id, user.token_version || 0);
     
     res.cookie('ft_token', token, {
@@ -395,6 +482,12 @@ app.post('/api/auth/login', (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000
     });
     const csrfToken = setCsrfCookie(res);
+    console.log('[Login] Setting cookies:', {
+      ft_token_set: !!token,
+      csrf_token_set: !!csrfToken,
+      secure_cookie: SECURE_COOKIE,
+      sameSite: 'strict'
+    });
     
     res.json({ user: formatUser(user, true), csrfToken });
   } catch (e) {
@@ -462,12 +555,12 @@ app.put('/api/auth/profile', authMiddleware, (req, res) => {
     const safeTg = tg ? sanitizeText(tg, 100) : '';
 
     if (safeName && safeName !== currentUser.username) {
-      const lastUpdate = currentUser.name_updated_at ? new Date(currentUser.name_updated_at) : null;
+      const createdAt = new Date(currentUser.created_at);
       const now = new Date();
-      const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-      if (lastUpdate && (now - lastUpdate) < thirtyDays) {
-        const remaining = Math.ceil((thirtyDays - (now - lastUpdate)) / (24 * 60 * 60 * 1000));
-        return res.status(400).json({ error: `Nickname can only be changed once every 30 days. ${remaining} day(s) remaining.`, daysRemaining: remaining });
+      const fourteenDays = 14 * 24 * 60 * 60 * 1000;
+      if ((now - createdAt) < fourteenDays) {
+        const remaining = Math.ceil((fourteenDays - (now - createdAt)) / (24 * 60 * 60 * 1000));
+        return res.status(400).json({ error: `Nickname can only be changed 14 days after registration. ${remaining} day(s) remaining.`, daysRemaining: remaining });
       }
     }
 
@@ -502,7 +595,7 @@ app.post('/api/auth/avatar', authMiddleware, upload.single('avatar'), async (req
 app.get('/api/items', (req, res) => {
   try {
     const { type, search, seller_id, status, category, ip, page = 1, limit = 20,
-            priceMin, priceMax, since, tag, city, sort } = req.query;
+            priceMin, priceMax, since, tag, city, sort, condition } = req.query;
     const pageNum = parseInt(page) || 1;
     let limitNum = parseInt(limit) || 20;
     // Enforce limits: max 100 items per page, max page 1000
@@ -538,6 +631,12 @@ app.get('/api/items', (req, res) => {
         query += ` AND (${ipClauses})`;
         ips.forEach(s => params.push(s));
       }
+    }
+    
+    // ── Condition filter (sealed/new/used/flawed/other) ──
+    if (condition) {
+      query += ' AND i.condition_key = ?';
+      params.push(String(condition));
     }
     
     // ── Price range ──
@@ -644,9 +743,17 @@ app.get('/api/items', (req, res) => {
         cq += ' AND i.category_slug IN (SELECT slug FROM categories WHERE slug = ? OR parent = ?)';
         cp.push(category, category);
       }
-      if (ip) { cq += ' AND i.ip_slug = ?'; cp.push(ip); }
+      if (ip) {
+        const ips = String(ip).split(',').map(s => s.trim()).filter(Boolean);
+        if (ips.length > 0) {
+          const ipClauses = ips.map(() => 'i.ip_slug = ?').join(' OR ');
+          cq += ` AND (${ipClauses})`;
+          ips.forEach(s => cp.push(s));
+        }
+      }
       if (priceMin) { cq += ' AND CAST(i.price_value AS REAL) >= ?'; cp.push(parseFloat(priceMin)); }
       if (priceMax) { cq += ' AND CAST(i.price_value AS REAL) <= ?'; cp.push(parseFloat(priceMax)); }
+      if (condition) { cq += ' AND i.condition_key = ?'; cp.push(String(condition)); }
       if (since) {
         const now = new Date();
         let sinceDate;
@@ -683,6 +790,63 @@ app.get('/api/items', (req, res) => {
     params.push(limitNum, offset);
 
     const rows = getAll(query, params);
+    
+    // Get price range for current filter conditions (without price filter)
+    // Build a separate query without price conditions
+    let priceRangeWhere = '';
+    const priceRangeParams = [];
+    
+    if (status) { priceRangeWhere += ' AND i.status = ?'; priceRangeParams.push(status); }
+    else if (!seller_id) { priceRangeWhere += " AND i.status = 'active'"; }
+    if (type) { priceRangeWhere += ' AND i.type = ?'; priceRangeParams.push(type); }
+    if (category) {
+      priceRangeWhere += ' AND i.category_slug IN (SELECT slug FROM categories WHERE slug = ? OR parent = ?)';
+      priceRangeParams.push(category, category);
+    }
+    if (ip) {
+      const ips = String(ip).split(',').map(s => s.trim()).filter(Boolean);
+      if (ips.length > 0) {
+        const ipClauses = ips.map(() => 'i.ip_slug = ?').join(' OR ');
+        priceRangeWhere += ` AND (${ipClauses})`;
+        ips.forEach(s => priceRangeParams.push(s));
+      }
+    }
+    if (condition) { priceRangeWhere += ' AND i.condition_key = ?'; priceRangeParams.push(String(condition)); }
+    // Skip priceMin/priceMax for price range query
+    if (since) {
+      const now = new Date();
+      let sinceDate;
+      if (since === 'today') sinceDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      else if (since === '3days') sinceDate = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+      else if (since === '7days') sinceDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      if (sinceDate) { priceRangeWhere += ' AND i.created_at >= ?'; priceRangeParams.push(sinceDate.toISOString()); }
+    }
+    if (city) { priceRangeWhere += ' AND i.city = ?'; priceRangeParams.push(city); }
+    if (tag) {
+      const tags = tag.split(',').map(t => t.trim()).filter(Boolean);
+      if (tags.length > 0) {
+        priceRangeWhere += ' AND (' + tags.map(() => 'i.tag_slugs LIKE ?').join(' OR ') + ')';
+        tags.forEach(t => priceRangeParams.push(`%"${t}"%`));
+      }
+    }
+    if (seller_id) { priceRangeWhere += ' AND i.seller_id = ?'; priceRangeParams.push(seller_id); }
+    
+    // Add search condition to price range query
+    if (sanitizedSearch) {
+      const s = `%${sanitizedSearch}%`;
+      priceRangeWhere += ` AND (i.title LIKE ? OR i.series LIKE ? OR i.pid LIKE ? OR i.description LIKE ? OR i.type LIKE ? OR i.character_name LIKE ? OR i.tags LIKE ? OR i."condition" LIKE ?)`;
+      priceRangeParams.push(s, s, s, s, s, s, s, s);
+    }
+    
+    const priceRangeQuery = `
+      SELECT 
+        MIN(CAST(i.price_value AS REAL)) as minPrice,
+        MAX(CAST(i.price_value AS REAL)) as maxPrice
+      FROM items i JOIN users u ON i.seller_id = u.id
+      WHERE 1=1${priceRangeWhere}
+    `;
+    const priceRangeResult = getOne(priceRangeQuery, priceRangeParams);
+    
     res.json({ 
       items: rows.map(formatItem),
       pagination: {
@@ -690,6 +854,10 @@ app.get('/api/items', (req, res) => {
         limit: limitNum,
         total: total,
         totalPages: Math.ceil(total / limitNum)
+      },
+      priceRange: {
+        min: priceRangeResult?.minPrice || 0,
+        max: priceRangeResult?.maxPrice || 0
       }
     });
   } catch (e) {
@@ -720,7 +888,7 @@ app.get('/api/items/:id', (req, res) => {
       SELECT i.*, u.username as seller_name, u.uid as seller_uid, u.color as seller_color, u.rating as seller_rating,
              u.review_count as seller_review_count, u.verified as seller_verified,
              u.fb as seller_fb, u.line as seller_line, u.ig as seller_ig, u.tg as seller_tg,
-             u.created_at as seller_since
+             u.created_at as seller_since, u.last_seen as seller_last_seen
       FROM items i JOIN users u ON i.seller_id = u.id
       WHERE i.id = ?
     `, [req.params.id]);
@@ -734,18 +902,19 @@ app.get('/api/items/:id', (req, res) => {
 
 app.post('/api/items', authMiddleware, async (req, res) => {
   try {
-    const body = req.body;
-    const { type, series, character, title, desc, tags, condition, price, currency, priceValue, delivery, quantity, gradient,
-            categorySlug, ipSlug, characterSlug, officiality, conditionKey, tagSlugs,
-            batch, mode, comboItems } = body;
+    const body = req.body || {};
 
-    // Sanitize text inputs
+    // Sanitize text inputs FIRST (before destructuring) so destructured vars are also clean
     body.title = sanitizeText(body.title, 80);
     body.desc = sanitizeText(body.desc, 1000);
     body.series = sanitizeText(body.series, 50);
     body.character = sanitizeText(body.character, 50);
     body.city = sanitizeText(body.city, 100);
     body.address = sanitizeText(body.address, 200);
+
+    const { type, series, character, title, desc, tags, condition, price, currency, priceValue, delivery, quantity, gradient,
+            categorySlug, ipSlug, characterSlug, officiality, conditionKey, tagSlugs,
+            batch, mode, comboItems } = body;
 
     // Detect mode: 'combo' = multi-product combo, 'batch' = multi-item batch, 'single' = default
     const effectiveMode = mode || (batch && Array.isArray(batch) ? 'batch' : 'single');
@@ -1071,28 +1240,36 @@ app.get('/api/items/:id/edit-history', (req, res) => {
   }
 });
 
-app.post('/api/items/:id/images', authMiddleware, upload.single('image'), async (req, res) => {
-  try {
-    const item = getOne('SELECT * FROM items WHERE id = ? AND seller_id = ?', [req.params.id, req.userId]);
-    if (!item) return res.status(403).json({ error: 'Not your item' });
+app.post('/api/items/:id/images', authMiddleware, (req, res) => {
+  upload.single('image')(req, res, async (multerErr) => {
+    try {
+      if (multerErr) {
+        if (multerErr.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({ error: 'Image too large. Max size is 10MB.' });
+        }
+        return res.status(400).json({ error: multerErr.message || 'Image upload failed' });
+      }
+      const item = getOne('SELECT * FROM items WHERE id = ? AND seller_id = ?', [req.params.id, req.userId]);
+      if (!item) return res.status(403).json({ error: 'Not your item' });
 
-    await normalizeImage(path.join(uploadsDir, req.file.filename));
-    const images = JSON.parse(item.images || '[]');
-    const imageUrl = `/uploads/${req.file.filename}`;
-    images.push(imageUrl);
-    runAndSave('UPDATE items SET images = ? WHERE id = ?', [JSON.stringify(images), req.params.id]);
-    res.json({ images });
-  } catch (e) {
-    console.error('Upload image error:', e.message);
-    res.status(500).json({ error: 'Internal server error' });
-  }
+      await normalizeImage(path.join(uploadsDir, req.file.filename));
+      const images = JSON.parse(item.images || '[]');
+      const imageUrl = `/uploads/${req.file.filename}`;
+      images.push(imageUrl);
+      runAndSave('UPDATE items SET images = ? WHERE id = ?', [JSON.stringify(images), req.params.id]);
+      res.json({ images });
+    } catch (e) {
+      console.error('Upload image error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
 });
 
 // ─── USER / SELLER ROUTES ──────────────────────────────────────────────────
 
 app.get('/api/users/:id', (req, res) => {
   try {
-    const user = getOne('SELECT id, uid, email, username, region, bio, avatar, color, verified, rating, review_count, fb, line, ig, tg, created_at, name_updated_at FROM users WHERE id = ?', [req.params.id]);
+    const user = getOne('SELECT id, uid, email, username, region, bio, avatar, color, verified, rating, review_count, fb, line, ig, tg, created_at, name_updated_at, last_seen FROM users WHERE id = ?', [req.params.id]);
     if (!user) return res.status(404).json({ error: 'User not found' });
     // Determine if requester is the owner (via token) or admin
     let isOwner = false;
@@ -1191,6 +1368,8 @@ app.post('/api/reviews', authMiddleware, (req, res) => {
 // ─── HELPERS ───────────────────────────────────────────────────────────────
 
 function formatUser(u, includePrivate = false) {
+  // Check if user is online (last_seen within 5 minutes)
+  const isOnline = u.last_seen && (new Date() - new Date(u.last_seen)) < 5 * 60 * 1000;
   const base = {
     id: u.id, uid: u.uid || '', email: includePrivate ? u.email : '', name: u.username, region: u.region, bio: includePrivate ? (u.bio || '') : '',
     avatar: u.avatar || '', color: u.color, verified: !!u.verified,
@@ -1201,6 +1380,8 @@ function formatUser(u, includePrivate = false) {
     createdAt: u.created_at,
     since: u.created_at ? u.created_at.slice(0, 7) : '',
     nameUpdatedAt: u.name_updated_at || '',
+    isOnline: isOnline,
+    lastSeen: u.last_seen || '',
   };
   return base;
 }
@@ -1221,6 +1402,8 @@ function formatItem(row) {
     condition: row.condition,
     price: row.price,
     currency: row.currency,
+    // curr: numeric currency index (0=VND/₫, 1=TWD/NT$, 2=USD) for frontend formatting
+    curr: row.currency === 'NT$' ? 1 : row.currency === 'USD' ? 2 : 0,
     priceValue: row.price_value,
     delivery: row.delivery,
     quantity: row.quantity,
@@ -1261,6 +1444,7 @@ function formatItem(row) {
       line: row.seller_line || '',
       ig: row.seller_ig || '',
       tg: row.seller_tg || '',
+      isOnline: row.seller_last_seen && (new Date() - new Date(row.seller_last_seen)) < 5 * 60 * 1000,
     },
   };
 }
@@ -1498,6 +1682,69 @@ app.delete('/api/comments/:id', authMiddleware, (req, res) => {
 
 // ─── P2P CHAT ROUTES ───────────────────────────────────────────────────────
 
+// Image message upload (max 5MB)
+const imageUpload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Invalid file type. Allowed: JPG, PNG, GIF, WebP'));
+    }
+  }
+});
+
+app.post('/api/messages/image', authMiddleware, (req, res) => {
+  imageUpload.single('image')(req, res, async (multerErr) => {
+    try {
+      if (multerErr) {
+        if (multerErr.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({ error: 'Image too large. Max size is 5MB.' });
+        }
+        return res.status(400).json({ error: multerErr.message || 'Image upload failed' });
+      }
+      const { to } = req.body;
+      if (!to) return res.status(400).json({ error: 'Missing receiver' });
+      if (!req.file) return res.status(400).json({ error: 'No image file provided' });
+      if (parseInt(to) === parseInt(req.userId)) return res.status(400).json({ error: 'Cannot send message to yourself' });
+
+      await normalizeImage(path.join(uploadsDir, req.file.filename));
+      const imageUrl = `/uploads/${req.file.filename}`;
+      const now = new Date().toISOString();
+
+      const id = runInsert(
+        'INSERT INTO messages (sender_id, receiver_id, content, created_at, type) VALUES (?,?,?,?,?)',
+        [req.userId, to, imageUrl, now, 'image']
+      );
+
+      const sender = getOne('SELECT username, avatar, color FROM users WHERE id = ?', [req.userId]);
+
+      const outMsg = {
+        type: 'msg',
+        id,
+        from: req.userId,
+        fromName: sender?.username || '?',
+        fromAvatar: sender?.avatar || '',
+        fromColor: sender?.color || '#555',
+        content: imageUrl,
+        mediaType: 'image',
+        createdAt: now,
+      };
+      const peerWs = wsClients.get(parseInt(to));
+      if (peerWs && peerWs.readyState === 1) {
+        peerWs.send(JSON.stringify(outMsg));
+      }
+
+      res.json({ id, url: imageUrl, from: req.userId, to, created_at: now });
+    } catch (e) {
+      console.error('Image message error:', e.message);
+      res.status(500).json({ error: e.message || 'Internal server error' });
+    }
+  });
+});
+
 app.post('/api/messages', authMiddleware, (req, res) => {
   try {
     const { to, content } = req.body;
@@ -1506,9 +1753,29 @@ app.post('/api/messages', authMiddleware, (req, res) => {
 
     const now = new Date().toISOString();
     const id = runInsert(
-      'INSERT INTO messages (sender_id, receiver_id, content, created_at) VALUES (?,?,?,?)',
-      [req.userId, to, text, now]
+      'INSERT INTO messages (sender_id, receiver_id, content, created_at, type) VALUES (?,?,?,?,?)',
+      [req.userId, to, text, now, 'text']
     );
+
+    // Get sender info for WebSocket push
+    const sender = getOne('SELECT username, avatar, color FROM users WHERE id = ?', [req.userId]);
+
+    // Push to receiver via WebSocket if connected
+    const outMsg = {
+      type: 'msg',
+      id,
+      from: req.userId,
+      fromName: sender?.username || '?',
+      fromAvatar: sender?.avatar || '',
+      fromColor: sender?.color || '#555',
+      content: text,
+      createdAt: now,
+    };
+    const peerWs = wsClients.get(parseInt(to));
+    if (peerWs && peerWs.readyState === 1) {
+      peerWs.send(JSON.stringify(outMsg));
+    }
+
     res.json({ id, content: text, from: req.userId, to, created_at: now });
   } catch (e) {
     res.status(500).json({ error: 'Internal server error' });
@@ -1519,11 +1786,8 @@ app.get('/api/messages/unread', authMiddleware, (req, res) => {
   try {
     const row = getOne(
       `SELECT COUNT(*) as cnt FROM messages
-       WHERE receiver_id = ? AND created_at > COALESCE(
-         (SELECT created_at FROM messages WHERE sender_id = ? ORDER BY created_at DESC LIMIT 1),
-         '1970-01-01'
-       )`,
-      [req.userId, req.userId]
+       WHERE receiver_id = ? AND is_read = 0`,
+      [req.userId]
     );
     res.json({ count: row?.cnt || 0 });
   } catch (e) {
@@ -1562,7 +1826,7 @@ app.get('/api/chat/conversations', authMiddleware, (req, res) => {
        FROM messages m JOIN users u ON u.id = CASE WHEN m.sender_id = ? THEN m.receiver_id ELSE m.sender_id END
        WHERE m.sender_id = ? OR m.receiver_id = ?
        ORDER BY last_time DESC LIMIT 30`,
-      [req.userId, req.userId, req.userId, req.userId, req.userId]
+      [req.userId, req.userId, req.userId, req.userId, req.userId, req.userId]
     );
     res.json({ conversations: convs || [] });
   } catch (e) {
@@ -1598,6 +1862,75 @@ app.get('/api/chat/:peerId', authMiddleware, (req, res) => {
     );
     res.json({ messages: msgs || [] });
   } catch (e) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Get messages since a specific time (for polling)
+app.get('/api/chat/:peerId/since/:since', authMiddleware, (req, res) => {
+  try {
+    const peerId = parseInt(req.params.peerId);
+    const since = req.params.since;
+    if (isNaN(peerId)) return res.status(400).json({ error: 'Invalid peer ID' });
+    const msgs = getAll(
+      `SELECT m.*, s.username as sender_name, s.avatar as sender_avatar, s.color as sender_color
+       FROM messages m JOIN users s ON m.sender_id = s.id
+       WHERE ((m.sender_id = ? AND m.receiver_id = ?) OR (m.sender_id = ? AND m.receiver_id = ?))
+         AND m.created_at > ?
+       ORDER BY m.created_at ASC`,
+      [req.userId, peerId, peerId, req.userId, since]
+    );
+    res.json({ messages: msgs || [] });
+  } catch (e) {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ─── Notifications ──────────────────────────────────────────────────────────
+app.get('/api/notifications', authMiddleware, (req, res) => {
+  try {
+    const notifs = getAll(
+      'SELECT n.*, u.username as from_username, u.uid as from_uid, u.color as from_color ' +
+      'FROM notifications n ' +
+      'LEFT JOIN users u ON n.related_user_id = u.id ' +
+      'WHERE n.user_id = ? ORDER BY n.created_at DESC LIMIT 50',
+      [req.userId]
+    );
+    res.json({ notifications: notifs || [] });
+  } catch (e) {
+    console.error('Get notifications error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.get('/api/notifications/unread-count', authMiddleware, (req, res) => {
+  try {
+    const row = getOne('SELECT COUNT(*) as cnt FROM notifications WHERE user_id = ? AND is_read = 0', [req.userId]);
+    res.json({ count: row ? row.cnt : 0 });
+  } catch (e) {
+    console.error('Unread count error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.patch('/api/notifications/:id/read', authMiddleware, (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Invalid notification ID' });
+    runAndSave('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', [id, req.userId]);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('Mark notification read error:', e.message);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+app.patch('/api/notifications/read-all', authMiddleware, (req, res) => {
+  try {
+    runAndSave('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [req.userId]);
+    res.json({ success: true });
+  } catch (e) {
+    console.error('Mark all notifications read error:', e.message);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -1733,8 +2066,8 @@ function setupWebSocket(httpServer) {
           if (!text) return;
           const now = new Date().toISOString();
           const insertId = runInsert(
-            'INSERT INTO messages (sender_id, receiver_id, content, created_at) VALUES (?,?,?,?)',
-            [userId, to, text, now]
+            'INSERT INTO messages (sender_id, receiver_id, content, created_at, type) VALUES (?,?,?,?,?)',
+            [userId, to, text, now, 'text']
           );
           const sender = getOne('SELECT username, avatar, color FROM users WHERE id = ?', [userId]);
           const outMsg = {

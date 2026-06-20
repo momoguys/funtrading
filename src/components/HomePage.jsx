@@ -5,8 +5,10 @@ import { useAuth } from '../utils/AuthContext';
 import { tactile } from './SharedUI';
 import Icon from './Icon';
 import { useMedia } from '../utils/useMedia';
+import { COND_CMAP } from '../i18n';
+import Footer from './Footer';
 
-export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, onDelistItem, onDescEdit, search, onSearch, onPost, favIds, onToggleFav, categories, ips, tagDefs, initialTag, onTagApplied }) {
+export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEditItem, onDelistItem, onDescEdit, search, onSearch, onPost, favIds, onToggleFav, categories, ips, tagDefs, initialTag, onTagApplied, onNav, refreshSignal }) {
   const { user } = useAuth();
   const [allItems, setAllItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -17,11 +19,13 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
   const [delistedItems, setDelistedItems] = useState([]);
   const [myItems, setMyItems] = useState([]);
   const sentinelRef = useRef(null);
+  // Price range state - initialized with default values
+  const [priceRange, setPriceRange] = useState({ min: 0, max: 5000 });
 
   // Filter state: null = all, string = category slug, 'favs' = favorites, 'delisted' = delisted, 'myposts' = my posts
   const [selectedCat, setSelectedCat] = useState(null);
-  // Tag filter state: array of tag slugs
-  const [selectedTags, setSelectedTags] = useState([]);
+  // Condition filter state: null = all, string = condition key
+  const [selectedCond, setSelectedCond] = useState(null);
   // City filter state: null = all, string = city name
   const [selectedCity, setSelectedCity] = useState(null);
   // IP filter state: array of IP slugs (multi-select, persisted in localStorage)
@@ -34,10 +38,20 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
   // Sort: 0=newest, 1=price asc, 2=price desc, 3=rating, 4=random
   const [sort, setSort] = useState(0);
   // Price range filter
-  const [priceMin, setPriceMin] = useState('');
-  const [priceMax, setPriceMax] = useState('');
+  const [priceMin, setPriceMin] = useState(0);
+  const [priceMax, setPriceMax] = useState(5000);
+  // Refs to avoid triggering loadItems on price filter changes from auto-adjust
+  const priceMinRef = useRef(priceMin);
+  const priceMaxRef = useRef(priceMax);
+  useEffect(() => {
+    priceMinRef.current = priceMin;
+    priceMaxRef.current = priceMax;
+  }, [priceMin, priceMax]);
   // Time filter
   const [since, setSince] = useState('');
+
+  // Refresh key for force-refreshing the feed
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // Debounced search — local state updates instantly, upstream API call debounced 300ms
   const [localSearch, setLocalSearch] = useState(search || '');
@@ -46,7 +60,8 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
   useEffect(() => () => { if (searchTimerRef.current) clearTimeout(searchTimerRef.current); }, []);
 
   // Expand/collapse sections (show 8 by default)
-  const [expandedSections, setExpandedSections] = useState({ cats: false, subCats: false, tags: false, ips: false });
+  // All filter sections collapsed by default (click to expand)
+  const [expandedSections, setExpandedSections] = useState({ cats: false, subCats: false, tags: false, ips: true, cond: false, city: false, status: false, price: false, posted: false, sort: false, lang: false });
   const SIDEBAR_DEFAULT = 8;
   const IPS_PER_GROUP = 5;
   const CATS_DEFAULT = 5;
@@ -59,6 +74,13 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
   useEffect(() => {
     setSidebarOpen(!isMobile);
   }, [isMobile]);
+
+  // 监听来自 Header 的切换事件
+  useEffect(() => {
+    const onToggle = () => setSidebarOpen(v => !v);
+    window.addEventListener('toggle-sidebar', onToggle);
+    return () => window.removeEventListener('toggle-sidebar', onToggle);
+  }, []);
 
   // Sidebar bounce ref
   const sidebarRef = useRef(null);
@@ -162,16 +184,17 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
       }
       const params = { page, limit: 20 };
       if (search && search.trim()) params.search = search.trim();
-      if (priceMin) params.priceMin = priceMin;
-      if (priceMax) params.priceMax = priceMax;
+      // Use refs to avoid triggering loadItems on price auto-adjust
+      if (priceMinRef.current > priceRange.min) params.priceMin = priceMinRef.current;
+      if (priceMaxRef.current < priceRange.max) params.priceMax = priceMaxRef.current;
       if (since) params.since = since;
       // Send category filter to server (only for real categories, not special modes)
       if (selectedCat && selectedCat !== 'delisted' && selectedCat !== 'favs' && selectedCat !== 'myposts') {
         params.category = selectedCat;
       }
       if (selectedIps.length > 0) params.ip = selectedIps.join(',');
-      // Send tag filter to server (comma-separated)
-      if (selectedTags.length > 0) params.tag = selectedTags.join(',');
+      // Send condition filter to server
+      if (selectedCond) params.condition = selectedCond;
       // Send city filter to server
       if (selectedCity) params.city = selectedCity;
       // Send sort to server (0=newest, 1=price↑, 2=price↓, 3=rating, 4=random)
@@ -186,6 +209,15 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
         setAllItems(newItems);
       }
       
+      // Update price range from server response
+      if (data.priceRange && !priceFilterTouched.current) {
+        const min = Math.floor(data.priceRange.min || 0);
+        const max = Math.ceil(data.priceRange.max || 5000);
+        if (min > 0 || max > 0) {
+          setPriceRange({ min, max });
+        }
+      }
+      
       setHasMore(data.pagination && data.pagination.page < data.pagination.totalPages);
       setCurrentPage(page);
     } catch (e) {
@@ -194,21 +226,41 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [search, priceMin, priceMax, since, selectedCat, selectedIps, selectedTags, selectedCity, sort]);
+  }, [search, since, selectedCat, selectedIps, selectedCond, selectedCity, sort]);
+
+  // Track if user has manually adjusted price filters
+  const priceFilterTouched = useRef(false);
 
   // Reset and reload when filters change
+  // When non-price filters change, reset priceFilterTouched so price range auto-updates
   useEffect(() => {
+    priceFilterTouched.current = false;
     setCurrentPage(1);
     setHasMore(true);
     loadItems(1, false);
     loadDaily();
     trackView();
-  }, [search, priceMin, priceMax, since, selectedCat, selectedIps, selectedTags, selectedCity, sort]);
+  }, [search, since, selectedCat, selectedIps, selectedCond, selectedCity, sort]);
 
-  // Tag click from MerchCard → filter by that tag
-  const handleTagClick = useCallback((tagSlug) => {
-    setSelectedTags([tagSlug]);
-  }, []);
+  // Reload items when refreshSignal changes (e.g., after publishing a new item)
+  useEffect(() => {
+    if (refreshSignal === undefined || refreshSignal === 0) return;
+    setCurrentPage(1);
+    setHasMore(true);
+    // Reset sort to newest to ensure new items appear first
+    setSort(0);
+    loadItems(1, false);
+    // Scroll to top to show the newest item first
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch {}
+  }, [refreshSignal, loadItems]);
+
+  // Auto-adjust priceMin/priceMax when the range changes (only if user hasn't modified them)
+  useEffect(() => {
+    if (!priceFilterTouched.current) {
+      setPriceMin(priceRange.min);
+      setPriceMax(priceRange.max);
+    }
+  }, [priceRange.min, priceRange.max]);
 
   // Refresh handler
   const handleRefresh = async (itemId) => {
@@ -226,20 +278,32 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
     if (refreshing) return;
     setRefreshing(true);
     setSort(4);
-    // setting sort=4 will trigger useEffect → loadItems(1, false) with sort=4 (RANDOM)
+    setRefreshKey(prev => prev + 1); // Force refresh even if sort is already 4
     setTimeout(() => setRefreshing(false), 400);
   }, [refreshing]);
+
+  // Listen for refreshFeed event from ChatFAB
+  useEffect(() => {
+    const onRefresh = () => handleRefreshFeed();
+    window.addEventListener('refreshFeed', onRefresh);
+    return () => window.removeEventListener('refreshFeed', onRefresh);
+  }, [handleRefreshFeed]);
 
   // Load delisted items when user clicks "已下架"
   useEffect(() => {
     if (selectedCat === 'delisted') {
-      api.getItemsPaginated({ status: 'delisted', limit: 100 }).then(d => setDelistedItems(d.items || [])).catch(() => {});
+      const params = { status: 'delisted', limit: 100 };
+      if (selectedIps.length > 0) params.ip = selectedIps.join(',');
+      if (selectedCond) params.condition = selectedCond;
+      if (selectedCity) params.city = selectedCity;
+      api.getItemsPaginated(params).then(d => setDelistedItems(d.items || [])).catch(() => {});
     }
-  }, [selectedCat]);
+  }, [selectedCat, selectedIps, selectedCond, selectedCity]);
 
   // Load user's own items when clicking "我发布的"
   useEffect(() => {
     if (selectedCat === 'myposts' && user) {
+      // getSellerItems doesn't support filter params, so we fetch all and filter client-side
       api.getSellerItems(user.id).then(d => setMyItems(d.items || [])).catch(() => {});
     }
   }, [selectedCat, user]);
@@ -283,13 +347,9 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
     }
     // If no category selected (selectedCat === null), show all items
     
-    // Tag filter
-    if (selectedTags.length > 0) {
-      items = items.filter(m => 
-        selectedTags.some(tagSlug => 
-          (m.tagSlugs || []).includes(tagSlug)
-        )
-      );
+    // Condition filter
+    if (selectedCond) {
+      items = items.filter(m => m.conditionKey === selectedCond);
     }
 
     // IP filter (multi-select)
@@ -313,7 +373,7 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
     });
     
     return items;
-  }, [allItems, delistedItems, myItems, selectedCat, favIds, selectedTags, selectedIps, selectedCity, subCats, catBySlug, categories]);
+  }, [allItems, delistedItems, myItems, selectedCat, favIds, selectedCond, selectedIps, selectedCity, subCats, catBySlug, categories]);
 
   // Sort
   const sorted = useMemo(() => {
@@ -339,7 +399,9 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
       if (sort === 3) return ((b.seller?.rating || 0) - (a.seller?.rating || 0));
       return 0;
     });
-  }, [filtered, sort]);
+  }, [filtered, sort, refreshKey]);
+
+  // Price range is now calculated by the server based on all filtered items
 
   // Server-side pagination - load more when reaching bottom
   useEffect(() => {
@@ -357,116 +419,136 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
     return () => observer.disconnect();
   }, [loading, loadingMore, hasMore, currentPage]);
 
-  // Reset selected category, IP, city and tags when search changes
+  // Reset selected category, IP, condition and city when search changes
   useEffect(() => {
-    if (search) { setSelectedCat(null); setSelectedIps([]); setSelectedTags([]); setSelectedCity(null); }
+    if (search) { setSelectedCat(null); setSelectedIps([]); setSelectedCond(null); setSelectedCity(null); }
   }, [search]);
 
   // Apply initial tag filter when navigated from item detail
   useEffect(() => {
     if (initialTag) {
-      setSelectedTags([initialTag]);
+      setSelectedCond(initialTag);
       onTagApplied && onTagApplied();
     }
   }, [initialTag]);
 
   return (
-    <div style={{ display: 'flex', height: '100%', overflow: 'hidden', position: 'relative' }}>
+    <div className="home-page-root" style={{ display: 'flex', height: '100%', overflow: 'hidden', position: 'relative' }}>
+      {/* 移动端侧边栏背景遮罩 - 仅在移动端显示 */}
+      {isMobile && sidebarOpen && (
+        <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />
+      )}
+
       {/* Sidebar - refined dark theme */}
-      <aside ref={sidebarRef} style={{
+      <aside ref={sidebarRef} className={`home-sidebar ${sidebarOpen ? '' : 'home-sidebar-closed'}`} style={{
         width: sidebarOpen ? '220px' : '0px', overflowX: 'hidden', overflowY: sidebarOpen ? 'auto' : 'hidden',
         flexShrink: 0, background: '#0a0a0a', borderRight: sidebarOpen ? '1px solid #1a1a1a' : '1px solid transparent',
         scrollBehavior: 'smooth', overscrollBehavior: 'contain',
         transition: 'width 0.3s cubic-bezier(0.33, 1, 0.68, 1)',
         opacity: sidebarOpen ? 1 : 0,
+        display: 'flex',
+        flexDirection: 'column',
+        maxHeight: '100vh',
       }}>
-        <div style={{ minWidth: '220px', paddingBottom: '20px' }}>
+        <div style={{ minWidth: '220px', paddingBottom: '20px', flex: 1, display: 'flex', flexDirection: 'column' }}>
         
         {/* Section 0: IPs - compact tags at the top (multi-select) */}
-        <div style={{ padding: '16px 0 12px' }}>
-          <div style={{ padding: '0 16px', fontSize: '11px', fontWeight: '600', color: '#666', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>{lang === 'vi' ? 'IP' : lang === 'en' ? 'IPs' : 'IP 作品'}</span>
+        {/* Section 1: IPS */}
+        <div style={{ padding: '16px 0 12px', borderBottom: '1px solid #1a1a1a' }}>
+          <div
+            onClick={() => setExpandedSections(prev => ({ ...prev, ips: !prev.ips }))}
+            style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.ips ? '10px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.ips ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+              {lang === 'vi' ? 'IP' : lang === 'en' ? 'IPs' : 'IP 作品'}
+              {selectedIps.length > 0 && (
+                <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>
+              )}
+            </span>
             {selectedIps.length > 0 && (
               <button
-                onClick={() => setSelectedIps([])}
+                onClick={(e) => { e.stopPropagation(); setSelectedIps([]); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >✕ {lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
             )}
           </div>
-          <div style={{ padding: '0 12px' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-              {(ips || []).slice(0, expandedSections.ips ? ips.length : IPS_PER_GROUP).map((ip) => {
-                const isActive = selectedIps.includes(ip.slug);
-                const ipName = lang === 'vi' ? (ip.nameVi || ip.nameEn) : lang === 'en' ? ip.nameEn : (ip.nameZh || ip.nameEn);
-                return (
-                  <IpBubble
-                    key={ip.slug}
-                    label={ipName}
-                    active={isActive}
-                    onClick={() => {
-                      setSelectedIps(prev => isActive ? prev.filter(s => s !== ip.slug) : [...prev, ip.slug]);
-                    }}
-                  />
-                );
-              })}
+          {expandedSections.ips && (
+            <div style={{ padding: '0 12px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                {(ips || []).map((ip) => {
+                  const isActive = selectedIps.includes(ip.slug);
+                  const ipName = lang === 'vi' ? (ip.nameVi || ip.nameEn) : lang === 'en' ? ip.nameEn : (ip.nameZh || ip.nameEn);
+                  return (
+                    <IpBubble
+                      key={ip.slug}
+                      label={ipName}
+                      active={isActive}
+                      onClick={() => {
+                        setSelectedIps(prev => isActive ? prev.filter(s => s !== ip.slug) : [...prev, ip.slug]);
+                      }}
+                    />
+                  );
+                })}
+              </div>
             </div>
-            {(ips || []).length > IPS_PER_GROUP && (
-              <ExpandToggle
-                expanded={expandedSections.ips}
-                onClick={() => setExpandedSections(prev => ({ ...prev, ips: !prev.ips }))}
-                label={expandedSections.ips
-                  ? (lang === 'vi' ? 'Thu gọn' : lang === 'en' ? 'See less' : '收起')
-                  : (lang === 'vi' ? 'Xem thêm' : lang === 'en' ? 'See more' : '查看更多')}
-              />
-            )}
-          </div>
+          )}
         </div>
         
         {/* Section 1: Primary Categories */}
-        <div style={{ padding: '20px 0 12px' }}>
-          <div style={{ padding: '0 16px', fontSize: '11px', fontWeight: '600', color: '#666', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-            {lang === 'vi' ? 'Danh mục' : lang === 'en' ? 'Categories' : '分類'}
+        <div style={{ padding: '20px 0 12px', borderBottom: '1px solid #1a1a1a' }}>
+          <div
+            onClick={() => setExpandedSections(prev => ({ ...prev, cats: !prev.cats }))}
+            style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.cats ? '8px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.cats ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+              {lang === 'vi' ? 'Danh mục' : lang === 'en' ? 'Categories' : '分類'}
+              {selectedCat && (
+                <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>
+              )}
+            </span>
+            {selectedCat && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setSelectedCat(null); }}
+                {...tactile}
+                style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
+              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+            )}
           </div>
-          
-          {/* "All" option */}
-          <SidebarNavItem
-            label={lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'ALL' : '全部'}
-            active={selectedCat === null}
-            onClick={() => setSelectedCat(null)}
-          />
-          
-          {/* Parent categories */}
-          {parentCats.slice(0, expandedSections.cats ? parentCats.length : CATS_DEFAULT).map((cat) => {
-            const isActive = selectedCat === cat.slug || catBySlug[selectedCat]?.parent === cat.slug;
-            return (
-              <SidebarNavItem
-                key={cat.slug}
-                label={getCatName(cat)}
-                active={isActive}
-                onClick={() => setSelectedCat(isActive ? null : cat.slug)}
-                hasChildren={subCats.length > 0 && isActive}
-              />
-            );
-          })}
-          {parentCats.length > CATS_DEFAULT && (
-            <ExpandToggle
-              expanded={expandedSections.cats}
-              onClick={() => setExpandedSections(prev => ({ ...prev, cats: !prev.cats }))}
-              label={expandedSections.cats
-                ? (lang === 'vi' ? 'Thu gọn' : lang === 'en' ? 'See less' : '收起')
-                : (lang === 'vi' ? 'Xem thêm' : lang === 'en' ? 'See more' : '查看更多')}
-            />
+          {expandedSections.cats && (
+            <>
+              {/* Parent categories */}
+              {parentCats.map((cat) => {
+                const isActive = selectedCat === cat.slug || catBySlug[selectedCat]?.parent === cat.slug;
+                return (
+                  <SidebarNavItem
+                    key={cat.slug}
+                    label={getCatName(cat)}
+                    active={isActive}
+                    onClick={() => setSelectedCat(isActive ? null : cat.slug)}
+                    hasChildren={subCats.length > 0 && isActive}
+                  />
+                );
+              })}
+            </>
           )}
         </div>
         
         {/* Section 2: Sub Categories */}
         {subCats.length > 0 && (
-          <div style={{ padding: '8px 0 12px', borderTop: '1px solid #1a1a1a' }}>
-            <div style={{ padding: '0 16px', fontSize: '11px', fontWeight: '600', color: '#666', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-              {lang === 'vi' ? 'Danh mục con' : lang === 'en' ? 'Sub-categories' : '二級分類'}
+          <div style={{ padding: '8px 0 12px', borderTop: '1px solid #1a1a1a', borderBottom: '1px solid #1a1a1a' }}>
+            <div
+              onClick={() => setExpandedSections(prev => ({ ...prev, subCats: !prev.subCats }))}
+              style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.subCats ? '8px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.subCats ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+                {lang === 'vi' ? 'Danh mục con' : lang === 'en' ? 'Sub-categories' : '二級分類'}
+              </span>
             </div>
-            {subCats.slice(0, expandedSections.subCats ? subCats.length : SIDEBAR_DEFAULT).map((sub) => (
+            {expandedSections.subCats && subCats.map((sub) => (
               <SidebarNavItem
                 key={sub.slug}
                 label={getCatName(sub)}
@@ -475,143 +557,456 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
                 indent
               />
             ))}
-            {subCats.length > SIDEBAR_DEFAULT && (
-              <ExpandToggle
-                expanded={expandedSections.subCats}
-                onClick={() => setExpandedSections(prev => ({ ...prev, subCats: !prev.subCats }))}
-                label={expandedSections.subCats
-                  ? (lang === 'vi' ? 'Thu gọn' : lang === 'en' ? 'See less' : '收起')
-                  : (lang === 'vi' ? 'Xem thêm' : lang === 'en' ? 'See more' : '查看更多')}
-              />
-            )}
           </div>
         )}
         
         {/* Section 3: Status Filters */}
-        <div style={{ padding: '12px 0', borderTop: '1px solid #1a1a1a' }}>
-          <div style={{ padding: '0 16px', fontSize: '11px', fontWeight: '600', color: '#666', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-            {lang === 'vi' ? 'Trạng thái' : lang === 'en' ? 'Status' : '狀態'}
+        <div style={{ padding: '12px 0', borderTop: '1px solid #1a1a1a', borderBottom: '1px solid #1a1a1a' }}>
+          <div
+            onClick={() => setExpandedSections(prev => ({ ...prev, status: !prev.status }))}
+            style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: (expandedSections.status !== false) ? '8px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: (expandedSections.status !== false) ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+              {lang === 'vi' ? 'Trạng thái' : lang === 'en' ? 'Status' : '狀態'}
+              {(selectedCat === 'favs' || selectedCat === 'myposts' || selectedCat === 'delisted') && (
+                <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>
+              )}
+            </span>
+            {(selectedCat === 'favs' || selectedCat === 'myposts' || selectedCat === 'delisted') && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setSelectedCat(null); }}
+                {...tactile}
+                style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
+              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+            )}
           </div>
-          
-          <SidebarNavItem
-            label={tx.filtersMyFavs}
-            active={selectedCat === 'favs'}
-            onClick={() => { if (!user) { onPost && onPost(); return; } setSelectedCat(selectedCat === 'favs' ? null : 'favs'); }}
-          />
+          {(expandedSections.status !== false) && (
+            <>
+              <SidebarNavItem
+                label={tx.filtersMyFavs}
+                active={selectedCat === 'favs'}
+                onClick={() => { if (!user) { onPost && onPost(); return; } setSelectedCat(selectedCat === 'favs' ? null : 'favs'); }}
+              />
 
-          <SidebarNavItem
-            label={tx.filtersMyPosts}
-            active={selectedCat === 'myposts'}
-            onClick={() => { if (!user) { onPost && onPost(); return; } setSelectedCat(selectedCat === 'myposts' ? null : 'myposts'); }}
-          />
-          
-          <SidebarNavItem
-            label={tx.filtersMyDelisted}
-            active={selectedCat === 'delisted'}
-            onClick={() => { if (!user) { onPost && onPost(); return; } setSelectedCat(selectedCat === 'delisted' ? null : 'delisted'); }}
-          />
+              <SidebarNavItem
+                label={tx.filtersMyPosts}
+                active={selectedCat === 'myposts'}
+                onClick={() => { if (!user) { onPost && onPost(); return; } setSelectedCat(selectedCat === 'myposts' ? null : 'myposts'); setSort(0); }}
+              />
+
+              <SidebarNavItem
+                label={tx.filtersMyDelisted}
+                active={selectedCat === 'delisted'}
+                onClick={() => { if (!user) { onPost && onPost(); return; } setSelectedCat(selectedCat === 'delisted' ? null : 'delisted'); }}
+              />
+            </>
+          )}
         </div>
         
         {/* Section 4: Location (City filter) */}
         {cityList.length > 0 && (
-          <div style={{ padding: '12px 0 60px', borderTop: '1px solid #1a1a1a' }}>
-            <div style={{ padding: '0 16px', fontSize: '11px', fontWeight: '600', color: '#666', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-              {tx.locationFilter}
+          <div style={{ padding: '12px 0', borderTop: '1px solid #1a1a1a', borderBottom: '1px solid #1a1a1a' }}>
+            <div
+              onClick={() => setExpandedSections(prev => ({ ...prev, city: !prev.city }))}
+              style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.city ? '12px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.city ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+                {tx.locationFilter}
+                {selectedCity && <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>}
+              </span>
+              {selectedCity && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); setSelectedCity(null); }}
+                  {...tactile}
+                  style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
+                >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              )}
             </div>
+            {expandedSections.city && (
+              <div style={{ padding: '0 12px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {/* "All" option */}
+                  <CityBubble
+                    label={lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}
+                    active={selectedCity === null}
+                    onClick={() => setSelectedCity(null)}
+                  />
+                  {cityList.map((city) => {
+                    const isActive = selectedCity === city;
+                    // Try to get localized city name from i18n
+                    const displayLabel = tx.cities?.[city] || city;
+                    return (
+                      <CityBubble
+                        key={city}
+                        label={displayLabel}
+                        active={isActive}
+                        onClick={() => setSelectedCity(isActive ? null : city)}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        
+        {/* Section 5: Condition (New/Used) */}
+        <div style={{ padding: '12px 0', borderTop: '1px solid #1a1a1a', borderBottom: '1px solid #1a1a1a' }}>
+          <div
+            onClick={() => setExpandedSections(prev => ({ ...prev, cond: !prev.cond }))}
+            style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.cond ? '10px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.cond ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+              {lang === 'vi' ? 'Tình trạng' : lang === 'en' ? 'Condition' : '狀態'}
+              {selectedCond && <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>}
+            </span>
+            {selectedCond && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setSelectedCond(null); }}
+                {...tactile}
+                style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
+              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+            )}
+          </div>
+          {expandedSections.cond && (
             <div style={{ padding: '0 12px' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {/* "All" option */}
-                <CityBubble
-                  label={lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}
-                  active={selectedCity === null}
-                  onClick={() => setSelectedCity(null)}
-                />
-                {cityList.map((city) => {
-                  const isActive = selectedCity === city;
-                  // Try to get localized city name from i18n
-                  const displayLabel = tx.cities?.[city] || city;
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                {Object.entries(COND_CMAP).map(([key, st]) => {
+                  const label = lang === 'zh' ? st.label_zh : lang === 'vi' ? st.label_vi : st.label_en;
+                  const isActive = selectedCond === key;
                   return (
-                    <CityBubble
-                      key={city}
-                      label={displayLabel}
-                      active={isActive}
-                      onClick={() => setSelectedCity(isActive ? null : city)}
-                    />
+                    <button
+                      key={key}
+                      onClick={() => setSelectedCond(isActive ? null : key)}
+                      {...tactile}
+                      style={{
+                        padding: '5px 10px',
+                        background: isActive ? st.bg : 'var(--s2)',
+                        border: `1px solid ${isActive ? st.b : 'var(--bd)'}`,
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        fontWeight: isActive ? '700' : '500',
+                        color: isActive ? st.c : 'var(--t2)',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                        fontFamily: 'inherit',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {label}
+                    </button>
                   );
                 })}
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
         
-        {/* Section 5: Price Range */}
-        <div style={{ padding: '12px 0', borderTop: '1px solid #1a1a1a' }}>
-          <div style={{ padding: '0 16px', fontSize: '11px', fontWeight: '600', color: '#666', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-            {tx.priceFilter || 'Price Range'}
-          </div>
-          <div style={{ padding: '0 12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <input
-              type="number"
-              placeholder={tx.priceMinPh || 'Min'}
-              value={priceMin}
-              onChange={(e) => setPriceMin(e.target.value)}
-              onBlur={() => loadItems()}
-              onKeyDown={(e) => { if (e.key === 'Enter') loadItems(); }}
-              min="0"
-              style={{ width: '68px', padding: '7px 8px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '8px', fontSize: '11px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit' }}
-            />
-            <span style={{ fontSize: '11px', color: 'var(--t3)', flexShrink: 0 }}>-</span>
-            <input
-              type="number"
-              placeholder={tx.priceMaxPh || 'Max'}
-              value={priceMax}
-              onChange={(e) => setPriceMax(e.target.value)}
-              onBlur={() => loadItems()}
-              onKeyDown={(e) => { if (e.key === 'Enter') loadItems(); }}
-              min="0"
-              style={{ width: '68px', padding: '7px 8px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '8px', fontSize: '11px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit' }}
-            />
-            {(priceMin || priceMax) && (
-              <button onClick={() => { setPriceMin(''); setPriceMax(''); }}
+        {/* Section 6: Price Range */}
+        <div style={{ padding: '12px 0', borderTop: '1px solid #1a1a1a', borderBottom: '1px solid #1a1a1a' }}>
+          <div
+            onClick={() => setExpandedSections(prev => ({ ...prev, price: !prev.price }))}
+            style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.price ? '14px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.price ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+              {tx.priceFilter || 'Price Range'}
+              {(priceMin > priceRange.min || priceMax < priceRange.max) && <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>}
+            </span>
+            {(priceMin > priceRange.min || priceMax < priceRange.max) && (
+              <button
+                onClick={(e) => { e.stopPropagation(); priceFilterTouched.current = false; setPriceMin(priceRange.min); setPriceMax(priceRange.max); }}
                 {...tactile}
-                style={{ background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer', fontSize: '12px', padding: '2px 4px' }}
-              >×</button>
+                style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
+              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
             )}
           </div>
+          {expandedSections.price && (
+            <div style={{ padding: '0 16px' }}>
+              {/* Slider container */}
+              <div style={{ position: 'relative', height: '32px', marginBottom: '8px' }}>
+                {/* Background track */}
+                <div style={{
+                  position: 'absolute', top: '14px', left: '0', right: '0',
+                  height: '4px', background: '#1a1a1a', borderRadius: '2px',
+                }}></div>
+                {/* Active range highlight */}
+                <div style={{
+                  position: 'absolute', top: '14px',
+                  left: `${((priceMin - priceRange.min) / Math.max(priceRange.max - priceRange.min, 1)) * 100}%`,
+                  right: `${100 - ((priceMax - priceRange.min) / Math.max(priceRange.max - priceRange.min, 1)) * 100}%`,
+                  height: '4px', background: 'var(--pink)', borderRadius: '2px',
+                }}></div>
+                {/* Min slider */}
+                <input
+                  type="range"
+                  min={priceRange.min}
+                  max={priceRange.max}
+                  step={Math.max(1, Math.floor((priceRange.max - priceRange.min) / 100))}
+                  value={priceMin}
+                  onChange={(e) => {
+                    priceFilterTouched.current = true;
+                    const v = parseInt(e.target.value);
+                    setPriceMin(Math.min(v, priceMax));
+                  }}
+                  className="price-range-thumb"
+                  style={{
+                    position: 'absolute', top: '6px', left: '0', width: '100%',
+                    WebkitAppearance: 'none', appearance: 'none',
+                    background: 'transparent', pointerEvents: 'none', zIndex: 3,
+                  }}
+                />
+                {/* Max slider */}
+                <input
+                  type="range"
+                  min={priceRange.min}
+                  max={priceRange.max}
+                  step={Math.max(1, Math.floor((priceRange.max - priceRange.min) / 100))}
+                  value={priceMax}
+                  onChange={(e) => {
+                    priceFilterTouched.current = true;
+                    const v = parseInt(e.target.value);
+                    setPriceMax(Math.max(v, priceMin));
+                  }}
+                  className="price-range-thumb"
+                  style={{
+                    position: 'absolute', top: '6px', left: '0', width: '100%',
+                    WebkitAppearance: 'none', appearance: 'none',
+                    background: 'transparent', pointerEvents: 'none', zIndex: 4,
+                  }}
+                />
+              </div>
+              {/* Price values display */}
+              <div style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                padding: '4px 0', fontSize: '12px', fontWeight: '600',
+              }}>
+                <span style={{ color: 'var(--t2)' }}>₫{priceMin.toLocaleString()}</span>
+                <span style={{ color: 'var(--t3)', fontSize: '10px' }}>—</span>
+                <span style={{ color: 'var(--pink)' }}>₫{priceMax.toLocaleString()}</span>
+              </div>
+              {/* Range info */}
+              <div style={{
+                fontSize: '10px', color: 'var(--t3)', textAlign: 'center',
+                marginTop: '4px', opacity: 0.7,
+              }}>
+                {lang === 'vi' ? 'Khoảng giá:' : lang === 'en' ? 'Price range:' : '价格区间:'} ₫{priceRange.min.toLocaleString()} — ₫{priceRange.max.toLocaleString()}
+              </div>
+            </div>
+          )}
         </div>
+
+        <style>{`
+          .price-range-thumb::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #fff;
+            border: 2px solid var(--pink);
+            border-radius: 50%;
+            cursor: pointer;
+            pointer-events: auto;
+            margin-top: -2px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+            transition: transform 0.1s;
+          }
+          .price-range-thumb::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+          }
+          .price-range-thumb::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            background: #fff;
+            border: 2px solid var(--pink);
+            border-radius: 50%;
+            cursor: pointer;
+            pointer-events: auto;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+          }
+          .price-range-thumb::-webkit-slider-runnable-track {
+            height: 0;
+            background: transparent;
+          }
+          .price-range-thumb::-moz-range-track {
+            height: 0;
+            background: transparent;
+          }
+        `}</style>
 
         {/* Section 6: Time Filter - tag bubbles */}
         <div style={{ padding: '12px 0 60px', borderTop: '1px solid #1a1a1a' }}>
-          <div style={{ padding: '0 16px', fontSize: '11px', fontWeight: '600', color: '#666', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-            {tx.timeFilter || 'Posted'}
+          <div
+            onClick={() => setExpandedSections(prev => ({ ...prev, posted: !prev.posted }))}
+            style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.posted ? '12px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.posted ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+              {tx.timeFilter || 'Posted'}
+              {since && <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>}
+            </span>
+            {since && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setSince(''); }}
+                {...tactile}
+                style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
+              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+            )}
           </div>
-          <div style={{ padding: '0 12px' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {[
-                { k: 'today',    v: tx.timeToday || 'Today' },
-                { k: '3days',    v: tx.time3Days || '3 Days' },
-                { k: '7days',    v: tx.timeWeek || '7 Days' },
-              ].map(({ k, v }) => {
-                const isActive = since === k;
-                return (
-                  <button key={k} onClick={() => setSince(isActive ? '' : k)}
-                    {...tactile}
-                    style={{
-                      padding: '5px 12px', borderRadius: '99px', border: '1px solid',
-                      borderColor: isActive ? 'var(--pink)' : 'rgba(255,255,255,0.08)',
-                      background: isActive ? 'rgba(255,0,144,0.12)' : 'transparent',
-                      color: isActive ? 'var(--pink)' : 'var(--t3)',
-                      fontSize: '11px', fontWeight: isActive ? '700' : '500',
-                      cursor: 'pointer', transition: 'all 0.15s', fontFamily: 'inherit',
-                      whiteSpace: 'nowrap',
-                    }}
-                    onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)'; e.currentTarget.style.color = 'var(--t2)'; } }}
-                    onMouseLeave={(e) => { if (!isActive) { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)'; e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; } }}
-                  >{v}</button>
-                );
-              })}
+          {expandedSections.posted && (
+            <div style={{ padding: '0 12px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {[
+                  { k: 'today',    v: tx.timeToday || 'Today' },
+                  { k: '3days',    v: tx.time3Days || '3 Days' },
+                  { k: '7days',    v: tx.timeWeek || '7 Days' },
+                ].map(({ k, v }) => {
+                  const isActive = since === k;
+                  return (
+                    <button key={k} onClick={() => setSince(isActive ? '' : k)}
+                      {...tactile}
+                      style={{
+                        padding: '5px 12px', borderRadius: '99px', border: '1px solid',
+                        borderColor: isActive ? 'var(--pink)' : 'rgba(255,255,255,0.08)',
+                        background: isActive ? 'rgba(255,0,144,0.12)' : 'transparent',
+                        color: isActive ? 'var(--pink)' : 'var(--t3)',
+                        fontSize: '11px', fontWeight: isActive ? '700' : '500',
+                        cursor: 'pointer', transition: 'all 0.15s', fontFamily: 'inherit',
+                        whiteSpace: 'nowrap',
+                      }}
+                      onMouseEnter={(e) => { if (!isActive) { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)'; e.currentTarget.style.color = 'var(--t2)'; } }}
+                      onMouseLeave={(e) => { if (!isActive) { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)'; e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; } }}
+                    >{v}</button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
+        </div>
+
+        {/* Mobile-only: Sorting, Language, and User Actions */}
+        {isMobile && (
+          <>
+            {/* Sorting Section - collapsible like IPS */}
+            <div style={{ padding: '12px 0', borderTop: '1px solid #1a1a1a', borderBottom: '1px solid #1a1a1a' }}>
+              <div
+                onClick={() => setExpandedSections(prev => ({ ...prev, sort: !prev.sort }))}
+                style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.sort ? '10px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.sort ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+                  {tx.sortBy || 'Sort By'}
+                  {sort !== 0 && <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>}
+                </span>
+                {sort !== 0 && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setSort(0); }}
+                    {...tactile}
+                    style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
+                  >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+                )}
+              </div>
+              {expandedSections.sort && (
+                <div style={{ padding: '0 12px', display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                  {tx.sorts.map((s, i) => (
+                    <button
+                      key={i}
+                      onClick={() => setSort(i)}
+                      {...tactile}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '8px',
+                        border: `1px solid ${sort === i ? 'var(--pink)' : 'var(--bd)'}`,
+                        background: sort === i ? 'rgba(255,0,144,0.12)' : 'var(--s2)',
+                        color: sort === i ? 'var(--pink)' : 'var(--t2)',
+                        fontSize: '12px',
+                        fontWeight: sort === i ? '700' : '500',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                        fontFamily: 'inherit',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >{s}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Language Section - collapsible like IPS */}
+            <div style={{ padding: '12px 0', borderBottom: '1px solid #1a1a1a' }}>
+              <div
+                onClick={() => setExpandedSections(prev => ({ ...prev, lang: !prev.lang }))}
+                style={{ padding: '0 16px', fontSize: '13px', fontWeight: '700', color: '#aaa', marginBottom: expandedSections.lang ? '10px' : '0px', textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.lang ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
+                  {tx.language || 'Language'}
+                </span>
+              </div>
+              {expandedSections.lang && (
+                <div style={{ padding: '0 12px', display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                  {Object.entries({ 'zh': '中文', 'en': 'English', 'vi': 'Tiếng Việt' }).map(([k, v]) => (
+                    <button
+                      key={k}
+                      onClick={() => setLang && setLang(k)}
+                      {...tactile}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '8px',
+                        border: `1px solid ${lang === k ? 'var(--pink)' : 'var(--bd)'}`,
+                        background: lang === k ? 'rgba(255,0,144,0.12)' : 'var(--s2)',
+                        color: lang === k ? 'var(--pink)' : 'var(--t2)',
+                        fontSize: '12px',
+                        fontWeight: lang === k ? '700' : '500',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                        fontFamily: 'inherit',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >{v}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* User Actions */}
+            {user && (
+              <div style={{ padding: '16px' }}>
+                <button
+                  onClick={() => logout()}
+                  {...tactile}
+                  onMouseEnter={(e) => { e.currentTarget.style.color = '#fca5a5'; e.currentTarget.style.borderColor = '#fca5a5'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.borderColor = 'var(--bd)'; }}
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid var(--bd)',
+                    borderRadius: '10px',
+                    background: 'transparent',
+                    color: 'var(--t3)',
+                    fontSize: '13px',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s',
+                    fontFamily: 'inherit',
+                  }}
+                >{tx.logout || 'Logout'}</button>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Footer at the bottom of sidebar */}
+        <div style={{ 
+          borderTop: '1px solid rgba(255,255,255,0.06)',
+          padding: '12px 16px',
+          marginTop: 'auto',
+          fontSize: '11px',
+          color: 'var(--t3)',
+        }}>
+          <Footer tx={tx} onNav={onNav} />
         </div>
 
         </div>{/* close minWidth wrapper */}
@@ -651,13 +1046,13 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
       </button>
 
       {/* Main content */}
-      <main style={{ flex: 1, overflow: 'hidden', maxWidth: '1440px', margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column' }}>
+      <main className="home-main" style={{ flex: 1, overflow: 'hidden', maxWidth: '1440px', margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column' }}>
         {/* Search bar + sort - sticky on top */}
-        <div style={{ padding: '12px 24px', borderBottom: '1px solid rgba(255,255,255,0.04)', flexShrink: 0, position: 'sticky', top: 0, zIndex: 10, background: 'var(--bg)', backdropFilter: 'blur(12px)' }}>
-          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+        <div className="home-search-bar" style={{ padding: isMobile ? '16px 16px' : '12px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', flexShrink: 0, position: 'sticky', top: 0, zIndex: 10, background: 'var(--bg)', backdropFilter: 'blur(12px)' }}>
+          <div style={{ display: 'flex', gap: isMobile ? '10px' : '6px', alignItems: 'center', flex: 1, minWidth: 0 }}>
             {/* Search bar + add button */}
-            <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '99px', padding: '0 4px 0 12px', height: '36px', gap: '8px' }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <div style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '99px', padding: isMobile ? '0 6px 0 16px' : '0 4px 0 12px', height: isMobile ? '44px' : '36px', gap: '8px' }}>
+              <svg width={isMobile ? '20' : '16'} height={isMobile ? '20' : '16'} viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
               <input
@@ -671,15 +1066,16 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
                 }}
                 onKeyDown={(e) => { if (e.key === 'Enter') { if (searchTimerRef.current) clearTimeout(searchTimerRef.current); onSearch && onSearch(e.target.value.slice(0, 80)); } }}
                 maxLength={80}
-                style={{ width: '220px', border: 'none', background: 'transparent', fontSize: '13px', color: 'rgba(255,255,255,0.65)', outline: 'none', fontFamily: 'inherit' }}
+                style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontSize: isMobile ? '15px' : '13px', color: 'rgba(255,255,255,0.65)', outline: 'none', fontFamily: 'inherit' }}
               />
               {localSearch && (
                 <button onClick={() => { setLocalSearch(''); if (searchTimerRef.current) clearTimeout(searchTimerRef.current); onSearch && onSearch(''); }}
                   {...tactile}
-                  style={{ background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer', fontSize: '13px', padding: '2px', lineHeight: 1 }}
+                  style={{ background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer', fontSize: isMobile ? '18px' : '13px', padding: '2px', lineHeight: 1 }}
                 >×</button>
               )}
-              <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.08)', margin: '0 1px' }} />
+              {!isMobile && <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.08)', margin: '0 1px' }} />}
+              {!isMobile && (
                 <button onClick={() => onPost && onPost()}
                 {...tactile}
                 onMouseEnter={(e) => { e.currentTarget.style.background = '#e00080'; e.currentTarget.style.boxShadow = '0 0 16px rgba(255,0,144,0.45)'; e.currentTarget.style.transform = 'scale(1.08)'; }}
@@ -690,37 +1086,44 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
                   cursor: 'pointer', transition: 'all 0.15s', flexShrink: 0,
                   display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1
                 }}>+</button>
+              )}
             </div>
 
-            {/* Refresh button for recommendation sort */}
+            {/* Refresh button for recommendation sort - hidden on mobile */}
+            {!isMobile && (
             <button onClick={handleRefreshFeed}
               {...tactile}
               onMouseEnter={(e) => { if (!refreshing) { e.currentTarget.style.background = 'rgba(255,0,144,0.12)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.3)'; } }}
               onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)' }}
               style={{
-                width: '36px', height: '36px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.08)',
+                width: isMobile ? '44px' : '36px', height: isMobile ? '44px' : '36px', borderRadius: isMobile ? '12px' : '10px', border: '1px solid rgba(255,255,255,0.08)',
                 background: 'transparent', cursor: refreshing ? 'default' : 'pointer', color: refreshing ? 'var(--t3)' : 'var(--pink)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s', flexShrink: 0,
               }}
               title={tx.refreshFeed || 'Refresh recommendations'}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+              <svg width={isMobile ? '20' : '16'} height={isMobile ? '20' : '16'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
                 style={{ transform: refreshing ? 'rotate(90deg)' : 'rotate(0deg)', transformOrigin: 'center center', transition: refreshing ? 'transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.25s' : 'transform 0.35s cubic-bezier(0.34, 1.3, 0.64, 1)', opacity: refreshing ? 0.4 : 1 }}>
                 <polyline points="23 4 23 10 17 10" />
                 <polyline points="1 20 1 14 7 14" />
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
             </button>
+            )}
 
-            <div style={{ flex: 1 }} />
-            <select value={sort} onChange={(e) => setSort(+e.target.value)} style={{ padding: '8px 12px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '10px', fontSize: '13px', color: 'var(--t2)', outline: 'none', fontFamily: 'inherit' }}>
-              {tx.sorts.map((s, i) => <option key={i} value={i}>{s}</option>)}
-            </select>
+            {!isMobile && (
+              <>
+                <div style={{ flex: 1 }} />
+                <select value={sort} onChange={(e) => setSort(+e.target.value)} style={{ padding: '8px 12px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '10px', fontSize: '13px', color: 'var(--t2)', outline: 'none', fontFamily: 'inherit' }}>
+                  {tx.sorts.map((s, i) => <option key={i} value={i}>{s}</option>)}
+                </select>
+              </>
+            )}
           </div>
         </div>
 
         {/* Main grid - scrollable */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px 48px', overscrollBehavior: 'contain' }}>
+        <div className="home-masonry-container" style={{ flex: 1, overflowY: 'auto', padding: '20px 24px 48px', overscrollBehavior: 'contain' }}>
           {loading ? (
             <div className="masonry">
               {Array.from({ length: 8 }).map((_, i) => (
@@ -768,7 +1171,7 @@ export default function HomePage({ lang, tx, onView, onViewSeller, onEditItem, o
                     }
                   }
                   return (
-                    <MerchCard key={m.id} item={m} tx={tx} lang={lang} onView={onView} onViewSeller={onViewSeller} onEdit={onEditItem} onDelist={onDelistItem} onDescEdit={onDescEdit} favIds={favIds} onToggleFav={onToggleFav} onRefresh={handleRefresh} categories={categories} ips={ips} groupCount={gCount} groupImages={gImages.length > 0 ? gImages : null} tagDefs={tagDefs} onTagClick={handleTagClick} />
+                    <MerchCard key={m.id} item={m} tx={tx} lang={lang} onView={onView} onViewSeller={onViewSeller} onEdit={onEditItem} onDelist={onDelistItem} onDescEdit={onDescEdit} favIds={favIds} onToggleFav={onToggleFav} onRefresh={handleRefresh} categories={categories} ips={ips} groupCount={gCount} groupImages={gImages.length > 0 ? gImages : null} tagDefs={tagDefs} />
                   );
                 })}
               </div>
@@ -818,7 +1221,7 @@ function SidebarNavItem({ label, active, onClick, icon, indent, hasChildren }) {
     >
       {icon && <span style={{ fontSize: '14px', width: '16px', textAlign: 'center' }}>{icon}</span>}
       <span style={{ flex: 1 }}>{label}</span>
-      {hasChildren && <span style={{ fontSize: '10px', color: '#666' }}>▾</span>}
+      {hasChildren && <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '3px solid transparent', borderRight: '3px solid transparent', borderTop: '4px solid #666' }}></span>}
     </button>
   );
 }

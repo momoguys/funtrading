@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, memo } from 'react';
 import { CondBadge, TrustBadge, SafetyModal, tactile } from './SharedUI';
 import Icon from './Icon';
 import { COND_CMAP, OFFICIALITY_STYLE, getDefaultAvatar } from '../i18n';
@@ -103,18 +103,19 @@ function CardBadges({ item, lang, isInactive, ips }) {
   );
 }
 
-export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onEdit, onDelist, onDescEdit, favIds, onToggleFav, onRefresh, categories, ips, groupCount, groupImages, tagDefs, onTagClick }) {
+function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit, onDelist, onDescEdit, favIds, onToggleFav, onRefresh, categories, ips, groupCount, groupImages, tagDefs, onTagClick }) {
   const isMobile = useMedia('(max-width: 640px)');
   const { user } = useAuth();
   const [hov, setHov] = useState(false);
   const [modal, setModal] = useState(false);
   const seller = item.seller || item.s || {};
   const g = item.g || item.gradient || ['#1c1c1e', '#2a2a2e'];
-  const isOwner = user && (item.sellerId === user.id || item.seller?.id === user.id);
+  const isOwner = user && (String(item.sellerId) === String(user.id) || String(item.seller?.id) === String(user.id));
   const isSold = item.status === 'sold';
   const isDelisted = item.status === 'delisted';
   const isFav = favIds && favIds.includes(item.id);
   const isInactive = isSold || isDelisted;
+  const [favPressed, setFavPressed] = useState(false);
 
   // Check if expired (past 7 days since creation/refresh)
   const isExpired = item.expiresAt && new Date(item.expiresAt) < new Date() && !isDelisted;
@@ -122,28 +123,7 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
     ? Math.max(0, Math.ceil((new Date(item.expiresAt) - new Date()) / (24 * 60 * 60 * 1000)))
     : 0;
 
-  // ── Tag resolution (for clickable tag chips) ──
-  const tagMap = useMemo(() => {
-    const m = {};
-    (tagDefs || []).forEach(t => { m[t.slug] = t; });
-    return m;
-  }, [tagDefs]);
 
-  const getName = (obj, fieldEn, fieldZh, fieldVi) => {
-    if (!obj) return '';
-    if (lang === 'vi') return obj[fieldVi] || obj[fieldEn] || '';
-    if (lang === 'zh') return obj[fieldZh] || obj[fieldEn] || '';
-    return obj[fieldEn] || '';
-  };
-
-  const resolvedTags = useMemo(() => {
-    const slugs = item.tagSlugs || [];
-    if (slugs.length === 0) return [];
-    return slugs.map(s => {
-      const td = tagMap[s];
-      return { slug: s, label: td ? (getName(td, 'nameEn', 'nameZh', 'nameVi') || td.nameEn) : s };
-    }).filter(t => t.label);
-  }, [item.tagSlugs, tagMap, lang]);
 
   // Format relative time (e.g., "5 min ago", "3 hr ago", "2d ago")
   const formatTimeAgo = (dateStr) => {
@@ -178,16 +158,20 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
   };
 
   const isInGroup = !!(item.groupId && groupCount && groupCount > 1);
-  // Collect up to 4 images from group
+  // Combo: show all uploaded images (up to 4), if more than 4 images then don't show any
   const displayImages = isInGroup && groupImages
-    ? groupImages.slice(0, 4)
+    ? (groupImages.length <= 4 ? groupImages : [])
     : (item.images && item.images.length > 0 ? [item.images[0]] : []);
 
   const displayPrice = (() => {
     if (isInGroup) return tx.multiPrice || '多個價格';
     const raw = item.price;
+    // If price is empty or not set, display "待定"
+    if (!raw || raw.trim() === '') {
+      return lang === 'zh' ? '待定' : lang === 'vi' ? 'Chưa xác định' : 'Pending';
+    }
     const curr = item.curr;
-    if (curr === 0) return fmtVND(raw) + ' ₫';
+    if (curr === 0) return fmtVND(raw);
     if (curr === 1) return 'NT$ ' + raw;
     if (curr === 2) return '$ ' + raw;
     return raw;
@@ -211,9 +195,10 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
         zIndex: hov ? 10 : 1,
       }}>
         {/* IMAGE AREA */}
-        <div onClick={() => onView(item)} style={{
+        <div onClick={() => onView(item)} onContextMenu={(e) => e.preventDefault()} style={{
           position: 'relative', width: '100%', paddingTop: '75%',
           cursor: 'pointer', overflow: 'hidden',
+          userSelect: 'none', WebkitUserSelect: 'none',
         }}>
           <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(145deg, ${g[0]}, ${g[1]})` }} />
           <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none',
@@ -225,7 +210,7 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
                 {displayImages.map((img, i) => (
                   <div key={i} style={{ overflow: 'hidden', background: 'var(--s2)' }}>
                     {img ? (
-                      <img src={img} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      <img src={img} alt="" loading="lazy" draggable="false" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', userSelect: 'none', WebkitUserSelect: 'none' }} />
                     ) : (
                       <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '24px', opacity: 0.15 }}>📦</div>
                     )}
@@ -235,7 +220,7 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
             ) : (
               <>
                 {item.images && item.images.length > 0 ? (
-                  <img src={item.images[0]} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  <img src={item.images[0]} alt="" loading="lazy" draggable="false" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', userSelect: 'none', WebkitUserSelect: 'none' }} />
                 ) : (
                   <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '56px', opacity: 0.15, userSelect: 'none' }}>
                     📦
@@ -262,11 +247,12 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
           {/* Favorite button */}
           {user && !isOwner && !isDelisted && (
             <button
+              onPointerDown={(e) => { e.stopPropagation(); setFavPressed(true); }}
+              onPointerUp={() => setFavPressed(false)}
+              onPointerLeave={() => { setFavPressed(false); setHov(false); }}
+              onPointerOver={(e) => { e.stopPropagation(); setHov(true); }}
+              onPointerOut={() => setHov(false)}
               onClick={(e) => { e.stopPropagation(); onToggleFav && onToggleFav(item.id); }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.15)'; e.currentTarget.style.boxShadow = '0 0 16px rgba(255,0,144,0.5)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.3)'; }}
-              onMouseDown={(e) => { e.currentTarget.style.transform = 'scale(0.95)'; }}
-              onMouseUp={(e) => { e.currentTarget.style.transform = 'scale(1.15)'; }}
               title={isFav ? tx.favRemove : tx.favAdd}
               style={{
                 position: 'absolute', top: '10px', right: '10px', zIndex: 3,
@@ -278,10 +264,13 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
                 color: isFav ? '#ff1493' : 'rgba(255,255,255,0.7)',
                 fontSize: '14px', cursor: 'pointer',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                transition: 'all 0.2s cubic-bezier(0.33, 1, 0.68, 1)',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+                transition: 'transform 0.18s cubic-bezier(0.33, 1, 0.68, 1), box-shadow 0.18s ease, background 0.18s ease',
+                transform: favPressed ? 'scale(0.92)' : (hov ? 'scale(1.12)' : 'scale(1)'),
+                boxShadow: hov ? '0 0 16px rgba(255,0,144,0.5)' : '0 2px 8px rgba(0,0,0,0.3)',
+                touchAction: 'manipulation',
+                WebkitTapHighlightColor: 'transparent',
               }}>
-              <span style={{ lineHeight: 1 }}>{isFav ? <Icon name="heart" size={14} color="#ff1493" /> : <Icon name="heartL" size={14} />}</span>
+              <span style={{ lineHeight: 1, display: 'inline-flex' }}>{isFav ? <Icon name="heart" size={14} color="#ff1493" /> : <Icon name="heartL" size={14} />}</span>
             </button>
           )}
 
@@ -374,37 +363,7 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
             <CardBadges item={item} lang={lang} isInactive={isInactive} ips={ips} />
           </div>
 
-          {/* Tags from tagDefs (clickable → filter) */}
-          {resolvedTags.length > 0 && (
-            <div className="hide-mobile" style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', marginBottom: '8px', height: '20px', overflow: 'hidden' }}>
-              {resolvedTags.map((t, i) => {
-                const clickable = !!onTagClick && !!t.slug;
-                return clickable ? (
-                  <button
-                    key={i}
-                    onClick={(e) => { e.stopPropagation(); onTagClick(t.slug); }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.18)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.35)'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.06)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.16)'; }}
-                    onMouseDown={(e) => { e.currentTarget.style.transform = 'scale(0.93)'; }}
-                    onMouseUp={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-                    style={{
-                      fontSize: '9px', fontWeight: '600', color: 'var(--pink)',
-                      background: 'rgba(255,0,144,0.06)', border: '1px solid rgba(255,0,144,0.16)',
-                      padding: '1px 6px', borderRadius: '99px', cursor: 'pointer',
-                      transition: 'all 0.12s', fontFamily: 'inherit', lineHeight: '16px',
-                    }}
-                  >#{t.label}</button>
-                ) : (
-                  <span key={i} style={{
-                    fontSize: '9px', fontWeight: '600', color: 'var(--pink)',
-                    background: 'rgba(255,0,144,0.06)', border: '1px solid rgba(255,0,144,0.16)',
-                    padding: '1px 6px', borderRadius: '99px', filter: isInactive ? 'grayscale(0.6)' : 'none',
-                    opacity: isInactive ? 0.5 : 0.8, lineHeight: '16px',
-                  }}>#{t.label}</span>
-                );
-              })}
-            </div>
-          )}
+
 
           {/* Divider */}
           <div className="hide-mobile" style={{ height: '1px', background: 'rgba(255,255,255,0.04)', marginBottom: '10px' }} />
@@ -494,3 +453,13 @@ export function MerchCard({ item, tx, lang, onContact, onView, onViewSeller, onE
     </>
   );
 }
+
+// 用 memo 包裹：仅当 item/favIds/handler 变化时重渲染
+// 自定义比较：避免 onToggleFav 引用变化导致全部重渲染
+export const MerchCard = memo(MerchCardImpl, (prev, next) => {
+  return prev.item === next.item
+    && prev.favIds === next.favIds
+    && prev.onToggleFav === next.onToggleFav
+    && prev.tx === next.tx
+    && prev.lang === next.lang;
+});

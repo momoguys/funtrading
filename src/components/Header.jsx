@@ -3,6 +3,7 @@ import { useAuth } from '../utils/AuthContext';
 import { tactile } from './SharedUI';
 import { api } from '../utils/api';
 import { useState, useEffect, useRef } from 'react';
+import { useMedia } from '../utils/useMedia';
 
 export default function AppHeader({ page, setPage, lang, setLang, tx, search, onSearch, onViewItem }) {
   const { user, logout } = useAuth();
@@ -10,8 +11,12 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
   const [unread, setUnread] = useState(0);
   const [notifs, setNotifs] = useState([]);
   const notifRef = useRef();
+  const isMobile = useMedia('(max-width: 768px)');
 
-  // Poll unread count every 30s when logged in
+  const toggleSidebar = () => {
+    window.dispatchEvent(new CustomEvent('toggle-sidebar'));
+  };
+
   useEffect(() => {
     if (!user) { setUnread(0); setNotifs([]); return; }
     const fetchUnread = async () => {
@@ -25,7 +30,6 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
     return () => clearInterval(iv);
   }, [user]);
 
-  // Close dropdown on outside click
   useEffect(() => {
     if (!notifOpen) return;
     const h = (e) => { if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false); };
@@ -48,7 +52,6 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
       try {
         const d = await api.getItem(itemId);
         if (d.item) {
-          // Signal to scroll to specific comment
           window._scrollToComment = commentId || true;
           onViewItem(d.item);
         }
@@ -70,15 +73,12 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
     return d.toLocaleDateString();
   };
 
-  // Pure CSS noise/grain texture via SVG data URI (tiny size, tiled)
   const noiseSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E`;
 
   return (
     <>
-
-    <header style={{
+    <header className="app-header" style={{
       position: 'sticky', top: 0, zIndex: 100, flexShrink: 0,
-      borderBottom: '1px solid var(--bd)',
       backdropFilter: 'blur(20px)',
       backgroundColor: 'rgba(8,8,8,0.93)',
       backgroundImage: `
@@ -91,16 +91,45 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
         100% 100%, 100% 100%
       `.replace(/\n\s+/g, ' '),
       backgroundPosition: '0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0',
+      padding: isMobile ? '12px 0' : '20px 0',
     }}>
-      <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '0 24px', display: 'flex', alignItems: 'center', height: '56px', gap: '12px' }}>
-        {/* Logo */}
-        <div onClick={() => setPage('home')} style={{ display: 'flex', alignItems: 'center', gap: '9px', flexShrink: 0, cursor: 'pointer' }}>
-          <img src="/backgroud/logo_FUN.png" alt="FunOshi" style={{ height: '67px', width: 'auto', objectFit: 'contain' }} />
-        </div>
+      <div style={{
+        maxWidth: '1440px', margin: '0 auto',
+        padding: '0 16px',
+        display: 'flex', alignItems: 'center', justifyContent: isMobile ? 'space-between' : 'center',
+        gap: '12px',
+        minHeight: isMobile ? '44px' : '68px',
+      }}>
+        {isMobile && page === 'home' && (
+          <button className="hamburger-menu" onClick={toggleSidebar}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+            style={{
+              width: '36px', height: '36px', borderRadius: '10px',
+              background: 'transparent', border: '1px solid var(--bd)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              cursor: 'pointer', transition: 'background 0.15s',
+              flexShrink: 0, padding: 0,
+            }}
+            aria-label="Toggle menu"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.7)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
+        )}
 
-        {/* Slogan with inline BUY/SELL buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '32px', fontSize: '12px', color: 'rgba(255,255,255,0.85)', fontWeight: '500', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.04)', borderRadius: '99px', padding: '2px', gap: '0px' }}>
+        {!isMobile && (
+          <div onClick={() => setPage('home')} className="header-logo" style={{ display: 'flex', alignItems: 'center', gap: '9px', flexShrink: 0, cursor: 'pointer' }}>
+            <img src="/backgroud/logo_FUN.png" alt="FunOshi" style={{ height: '68px', width: 'auto', display: 'block' }} />
+          </div>
+        )}
+
+        {!isMobile && (
+        <div className="header-slogan" style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '32px', fontSize: '12px', color: 'rgba(255,255,255,0.85)', fontWeight: '500', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>
+          <div className="header-buy-sell" style={{ display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.04)', borderRadius: '99px', padding: '2px', gap: '0px' }}>
             <button onClick={() => setPage('home')} {...tactile}
               onMouseEnter={(e) => { if (page !== 'home') { e.currentTarget.style.color = 'var(--t1)'; } }}
               onMouseLeave={(e) => { if (page !== 'home') { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; } }}
@@ -112,53 +141,52 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
           </div>
           <span>merch to fund more merch 🎁🤦</span>
         </div>
+        )}
 
-        {/* Spacer to push right controls */}
-        <div style={{ flex: 1, minWidth: '12px' }} />
+        <div style={{ flex: 1, minWidth: isMobile ? '0' : '12px' }} />
 
-        {/* Right controls: auth + notif + lang */}
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          {/* Auth: logged-in user avatar vs login button */}
-          {user ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '4px' }}>
-              <div onClick={() => setPage('profile')} style={{
-                width: '30px', height: '30px', borderRadius: '50%',
-                background: user.color || 'var(--pink)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: '#fff', fontSize: '11px', fontWeight: '800', cursor: 'pointer',
-                border: '2px solid rgba(255,0,144,0.3)', transition: 'all 0.15s',
-                flexShrink: 0, overflow: 'hidden'
-              }}
-                onMouseEnter={(e) => { e.currentTarget.style.boxShadow = '0 0 12px rgba(255,0,144,0.4)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none'; }}
-              >
-                {user.avatar ? <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <img src={getDefaultAvatar(user.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+        {!isMobile && (
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            {user ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '4px' }}>
+                <div onClick={() => setPage('profile')} style={{
+                  width: '30px', height: '30px', borderRadius: '50%',
+                  background: user.color || 'var(--pink)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  color: '#fff', fontSize: '11px', fontWeight: '800', cursor: 'pointer',
+                  border: '2px solid rgba(255,0,144,0.3)', transition: 'all 0.15s',
+                  flexShrink: 0, overflow: 'hidden'
+                }}
+                  onMouseEnter={(e) => { e.currentTarget.style.boxShadow = '0 0 12px rgba(255,0,144,0.4)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.boxShadow = 'none'; }}
+                >
+                  {user.avatar ? <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <img src={getDefaultAvatar(user.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                </div>
+                <button onClick={() => { logout(); }}
+                  {...tactile}
+                  onMouseEnter={(e) => { e.currentTarget.style.color = '#fca5a5'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; }}
+                  style={{
+                    fontSize: '10px', padding: '5px 9px', color: 'var(--t3)',
+                    border: '1px solid var(--bd)', borderRadius: '8px',
+                    background: 'transparent', cursor: 'pointer', transition: 'color 0.2s'
+                  }}>{tx.logout || '登出'}</button>
               </div>
-              <button onClick={() => { logout(); }}
+            ) : (
+              <button onClick={() => setPage('auth')}
                 {...tactile}
-                onMouseEnter={(e) => { e.currentTarget.style.color = '#fca5a5'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t3)'; e.currentTarget.style.transform = ''; }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = '#e00080'; e.currentTarget.style.boxShadow = '0 0 20px rgba(255,0,144,0.45)'; e.currentTarget.style.transform = 'scale(1.04)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--pink)'; e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'scale(1)'; }}
                 style={{
-                  fontSize: '10px', padding: '5px 9px', color: 'var(--t3)',
-                  border: '1px solid var(--bd)', borderRadius: '8px',
-                  background: 'transparent', cursor: 'pointer', transition: 'color 0.2s'
-                }}>{tx.logout || '登出'}</button>
-            </div>
-          ) : (
-            <button onClick={() => setPage('auth')}
-              {...tactile}
-              onMouseEnter={(e) => { e.currentTarget.style.background = '#e00080'; e.currentTarget.style.boxShadow = '0 0 20px rgba(255,0,144,0.45)'; e.currentTarget.style.transform = 'scale(1.04)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--pink)'; e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'scale(1)'; }}
-              style={{
-                padding: '7px 14px', borderRadius: '99px', background: 'var(--pink)',
-                fontSize: '12px', fontWeight: '700', color: '#fff', cursor: 'pointer',
-                border: '1px solid rgba(255,255,255,0.14)',
-                whiteSpace: 'nowrap', marginLeft: '4px', transition: 'all 0.2s cubic-bezier(0.33, 1, 0.68, 1)'
-              }}>{tx.loginNav}</button>
-          )}
-        </div>
+                  padding: '7px 14px', borderRadius: '99px', background: 'var(--pink)',
+                  fontSize: '12px', fontWeight: '700', color: '#fff', cursor: 'pointer',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  whiteSpace: 'nowrap', marginLeft: '4px', transition: 'all 0.2s cubic-bezier(0.33, 1, 0.68, 1)'
+                }}>{tx.loginNav}</button>
+            )}
+          </div>
+        )}
 
-        {/* Notification bell (Novu-style) */}
         {user && (
           <div ref={notifRef} style={{ flexShrink: 0, position: 'relative' }}>
             <button onClick={openNotifs}
@@ -183,7 +211,6 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
               )}
             </button>
 
-            {/* Dropdown */}
             {notifOpen && (
               <div style={{
                 position: 'absolute', top: '42px', right: '0',
@@ -193,7 +220,6 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
                 boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
                 zIndex: 200, animation: 'scaleIn 0.18s ease',
               }}>
-                {/* Header */}
                 <div style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '12px 16px', borderBottom: '1px solid var(--bd)'
@@ -210,7 +236,6 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
                   )}
                 </div>
 
-                {/* List */}
                 {notifs.length === 0 ? (
                   <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--t3)', fontSize: '13px' }}>
                     {tx.noNotifications || 'No notifications yet'}
@@ -248,24 +273,51 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
           </div>
         )}
 
-        {/* Lang switcher - dropdown */}
-        <div style={{ flexShrink: 0 }}>
-          <select value={lang} onChange={(e) => setLang(e.target.value)}
+        {page !== 'home' && (
+          <button onClick={() => window.location.reload()}
+            title={tx?.refresh || 'Refresh'}
             style={{
-              padding: '5px 8px', background: 'var(--s2)', border: '1px solid var(--bd)',
-              borderRadius: '8px', fontSize: '11px', fontWeight: '600', color: 'var(--t2)',
-              cursor: 'pointer', outline: 'none', fontFamily: 'inherit',
-              appearance: 'none', WebkitAppearance: 'none',
-              backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
-              backgroundRepeat: 'no-repeat', backgroundPosition: 'right 6px center', paddingRight: '22px'
-            }}>
-            {Object.entries(R).map(([k, v]) => (
-              <option key={k} value={k} style={{ background: '#1a1a1a', color: '#f2f2f2' }}>{v.label}</option>
-            ))}
-          </select>
-        </div>
+              width: '34px', height: '34px', borderRadius: '50%',
+              background: 'transparent', border: '1px solid transparent',
+              color: 'var(--t2)', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '16px', transition: 'all 0.15s', flexShrink: 0,
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t1)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t2)'; }}
+          >
+            🔄
+          </button>
+        )}
+
+        {!isMobile && (
+          <div style={{ flexShrink: 0 }}>
+            <select value={lang} onChange={(e) => setLang(e.target.value)}
+              style={{
+                padding: '5px 8px', background: 'var(--s2)', border: '1px solid var(--bd)',
+                borderRadius: '8px', fontSize: '11px', fontWeight: '600', color: 'var(--t2)',
+                cursor: 'pointer', outline: 'none', fontFamily: 'inherit',
+                appearance: 'none', WebkitAppearance: 'none',
+                backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
+                backgroundRepeat: 'no-repeat', backgroundPosition: 'right 6px center', paddingRight: '22px'
+              }}>
+              {Object.entries(R).map(([k, v]) => (
+                <option key={k} value={k} style={{ background: '#1a1a1a', color: '#f2f2f2' }}>{v.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
     </header>
+    <div style={{
+      height: '20px',
+      backgroundColor: 'rgba(8,8,8,0.93)',
+      borderBottom: '1px solid var(--bd)',
+      position: 'sticky',
+      top: '0',
+      zIndex: 99,
+      marginTop: '-1px',
+    }} />
     </>
   );
 }

@@ -7,6 +7,7 @@ import Icon from './Icon';
 import { required, isTitle, isPrice, isQty, maxLen, validate } from '../utils/validate';
 import { resizeImage } from '../utils/resizeImage';
 import { COND_CMAP, OFFICIALITY_STYLE, ICON_EMOJI } from '../i18n';
+import { useMedia } from '../utils/useMedia';
 
 /* ── Searchable IP Select ── */
 function IpSelect({ ips, value, onChange, getIpName, lang, onSelectOther }) {
@@ -70,7 +71,13 @@ function IpSelect({ ips, value, onChange, getIpName, lang, onSelectOther }) {
 
   const handleToggle = () => {
     if (open) { close(); }
-    else { setOpen(true); }
+    else { 
+      setOpen(true); 
+      // Scroll to center the IP selector when opening
+      requestAnimationFrame(() => {
+        containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
   };
 
   const otherLabel = lang === 'zh' ? '其他 / 自定義' : lang === 'vi' ? 'Khác / Tự nhập' : 'Other / Custom';
@@ -200,6 +207,7 @@ function IpSelect({ ips, value, onChange, getIpName, lang, onSelectOther }) {
 
 export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagDefs }) {
   const { user } = useAuth();
+  const isMobile = useMedia('(max-width: 768px)');
   const [step, setStep] = useState(0);
   const [ok, setOk] = useState(false);
   const [imgs, setImgs] = useState([]);
@@ -209,6 +217,8 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   const [submitError, setSubmitError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [editingImgIndex, setEditingImgIndex] = useState(null);
+  // Track all created Object URLs for cleanup
+  const previewUrls = useRef([]);
   const [f, setF] = useState({
     cat: null,       // category slug (required, to leaf/二级)
     ip: null,        // IP slug (required)
@@ -235,6 +245,18 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   const [products, setProducts] = useState([{ name: '', condKey: 'sealed', price: '', curr: 0, qty: 1, desc: '' }]);
   const [daily, setDaily] = useState(null);
   const uploadRef = useRef();
+
+  // ── Cleanup Object URLs on unmount ──
+  useEffect(() => {
+    return () => {
+      previewUrls.current.forEach(url => URL.revokeObjectURL(url));
+      previewUrls.current = [];
+      // Also cleanup any remaining imgs preview URLs
+      imgs.forEach(img => {
+        if (img.preview) URL.revokeObjectURL(img.preview);
+      });
+    };
+  }, []);
 
   // ── Derived data (INLINE, no useMemo to avoid stale closures) ──
   const allCats = categories || [];
@@ -313,13 +335,62 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
     if (nonImg.length > 0) setSubmitError(tx.fileOnlyImg || 'Only image files are accepted');
     else setSubmitError('');
     const toAdd = img.slice(0, 6 - imgs.length);
-    const resized = await Promise.all(toAdd.map((f) => resizeImage(f)));
-    setImgs((p) => [...p, ...resized]);
+    
+    // Add placeholder items with loading state
+    const placeholders = toAdd.map((_, idx) => ({
+      file: null,
+      preview: null,
+      loading: true,
+      error: false,
+    }));
+    setImgs((p) => [...p, ...placeholders]);
+    
+    // Process images
+    for (let i = 0; i < toAdd.length; i++) {
+      try {
+        const resized = await resizeImage(toAdd[i]);
+        const preview = URL.createObjectURL(resized);
+        previewUrls.current.push(preview);
+        // Update the specific image with loaded data
+        setImgs((p) => {
+          const idx = p.findIndex((item, j) => 
+            j >= imgs.length + i && item.loading === true
+          );
+          if (idx !== -1) {
+            return p.map((item, j) => 
+              j === idx ? { file: resized, preview, loading: false, error: false } : item
+            );
+          }
+          return p;
+        });
+      } catch (err) {
+        console.error('Image processing error:', err);
+        // Mark as error
+        setImgs((p) => {
+          const idx = p.findIndex((item, j) => j >= imgs.length + i && item.loading === true);
+          if (idx !== -1) {
+            return p.map((item, j) => 
+              j === idx ? { ...item, loading: false, error: true } : item
+            );
+          }
+          return p;
+        });
+      }
+    }
   };
-  const rmImg = (i) => { setImgs((p) => p.filter((_, j) => j !== i)); setCover((c) => (c >= i && c > 0 ? c - 1 : c === i ? 0 : c)); };
+  const rmImg = (i) => { 
+    // 清理预览URL
+    imgs[i]?.preview && URL.revokeObjectURL(imgs[i].preview);
+    setImgs((p) => p.filter((_, j) => j !== i)); 
+    setCover((c) => (c >= i && c > 0 ? c - 1 : c === i ? 0 : c)); 
+  };
   const handleSaveEdit = (editedFile) => {
     if (editingImgIndex === null) return;
-    setImgs((prev) => prev.map((img, i) => i === editingImgIndex ? editedFile : img));
+    // 清理旧的预览URL
+    imgs[editingImgIndex]?.preview && URL.revokeObjectURL(imgs[editingImgIndex].preview);
+    // 创建新的预览URL
+    const preview = URL.createObjectURL(editedFile);
+    setImgs((prev) => prev.map((img, i) => i === editingImgIndex ? { file: editedFile, preview } : img));
     setEditingImgIndex(null);
   };
 
@@ -368,10 +439,22 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
       if (!tr.valid) fe.title = tr.error;
       if (f.series && f.series.length > 50) fe.series = tx.valSeries;
       if (f.desc && f.desc.length > 1000) fe.desc = tx.valDesc;
-      // validate all products prices
+      // validate all products names and first product's price (required)
       for (let i = 0; i < products.length; i++) {
-        const vp = validate(products[i].price, [required, isPrice], tx);
-        if (!vp.valid) { fe[`var${i}`] = vp.error; }
+        const vn = validate(products[i].name, [required], tx);
+        if (!vn.valid) { fe[`varName${i}`] = vn.error; }
+        // First product's price is required, others are optional
+        if (i === 0) {
+          if (!products[i].price.trim()) {
+            fe[`var${i}`] = lang === 'zh' ? '請輸入價格' : lang === 'vi' ? 'Vui lòng nhập giá' : 'Price is required';
+          } else {
+            const vp = validate(products[i].price, [isPrice], tx);
+            if (!vp.valid) { fe[`var${i}`] = vp.error; }
+          }
+        } else if (products[i].price.trim()) {
+          const vp = validate(products[i].price, [isPrice], tx);
+          if (!vp.valid) { fe[`var${i}`] = vp.error; }
+        }
       }
       if (Object.keys(fe).length > 0) { setFieldErrors(fe); return; }
     }
@@ -392,8 +475,20 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
     const tr = validate(f.title, [required, isTitle], tx);
     if (!tr.valid) fe.title = tr.error;
     for (let i = 0; i < products.length; i++) {
-      const vp = validate(products[i].price, [required, isPrice], tx);
-      if (!vp.valid) { fe[`var${i}`] = vp.error; }
+      const vn = validate(products[i].name, [required], tx);
+      if (!vn.valid) { fe[`varName${i}`] = vn.error; }
+      // First product's price is required, others are optional
+      if (i === 0) {
+        if (!products[i].price.trim()) {
+          fe[`var${i}`] = lang === 'zh' ? '請輸入價格' : lang === 'vi' ? 'Vui lòng nhập giá' : 'Price is required';
+        } else {
+          const vp = validate(products[i].price, [isPrice], tx);
+          if (!vp.valid) { fe[`var${i}`] = vp.error; }
+        }
+      } else if (products[i].price.trim()) {
+        const vp = validate(products[i].price, [isPrice], tx);
+        if (!vp.valid) { fe[`var${i}`] = vp.error; }
+      }
     }
     if (!f.city.trim()) fe.city = lang === 'zh' ? '請選擇城市' : lang === 'vi' ? 'Vui lòng chọn thành phố' : 'Please select a city';
     if (Object.keys(fe).length > 0) { setFieldErrors(fe); return; }
@@ -451,6 +546,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
         city: f.city === 'Other' ? f.cityCustom.trim() : f.city,
         address: f.address,
         payMethod: f.payMethod !== null ? (f.payMethod === 4 ? f.payMethodCustom.trim() : tx.payMethods[f.payMethod]) : null,
+        mode: allVariants.length > 1 ? 'batch' : 'single',
         batch: allVariants.length > 1 ? allVariants : undefined,
       });
 
@@ -458,7 +554,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
       const createdItems = data.batch ? data.items : [data.item];
       for (const item of createdItems) {
         for (let i = 0; i < imgs.length; i++) {
-          try { await api.uploadItemImage(item.id, imgs[i]); } catch (e) { console.error('Image upload failed:', e); }
+          try { await api.uploadItemImage(item.id, imgs[i].file || imgs[i]); } catch (e) { console.error('Image upload failed:', e); }
         }
       }
       setOk(true);
@@ -522,10 +618,33 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   );
 
   return (
-    <div style={{ minHeight: 'calc(100vh - 58px)', padding: '36px 24px' }}>
-      <div style={{ maxWidth: '660px', margin: '0 auto' }}>
-        <div style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-          <div style={{ fontSize: '20px', fontWeight: '800' }}>{tx.postTitle}</div>
+    <div className="post-page-form" style={{ minHeight: 'calc(100vh - 58px)', padding: isMobile ? '0' : '36px 24px' }}>
+      {/* Mobile: Back button and daily post count */}
+      {isMobile && (
+        <div style={{ position: 'fixed', top: '12px', left: '12px', right: '12px', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button 
+            onClick={() => setStep((s) => Math.max(0, s - 1))}
+            style={{ 
+              padding: '8px 14px', 
+              background: 'rgba(255,255,255,0.06)', 
+              border: '1px solid var(--bd)', 
+              borderRadius: '99px', 
+              color: 'var(--t2)', 
+              fontSize: '13px', 
+              fontWeight: '600', 
+              cursor: 'pointer', 
+              transition: 'all 0.15s', 
+              backdropFilter: 'blur(10px)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.12)'; e.currentTarget.style.color = 'var(--t1)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; e.currentTarget.style.color = 'var(--t2)'; }}
+          >
+            <span style={{ fontSize: '14px', fontWeight: '300' }}>‹</span>
+            {tx.back2}
+          </button>
           {daily && (
             <span style={{
               fontSize: '12px', fontWeight: '700',
@@ -536,9 +655,41 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
             }}><Icon name="text" size={14} style={{ verticalAlign: 'middle' }} /> {tx.dailyPost(daily.postsUsed, daily.postsMax)}</span>
           )}
         </div>
-        <StepBar steps={tx.steps} current={step} />
+      )}
+      <div style={{ maxWidth: '660px', margin: '0 auto', padding: isMobile ? '16px' : '0', paddingTop: isMobile ? '60px' : '0' }}>
+        {/* Desktop: Back button + daily post count */}
+        {!isMobile && (
+          <div style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <button
+              onClick={() => onViewBrowse && onViewBrowse()}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '6px',
+                padding: '8px 16px', background: 'var(--s2)',
+                border: '1px solid var(--bd)', borderRadius: '10px',
+                color: 'var(--t2)', fontSize: '13px', fontWeight: '600',
+                cursor: 'pointer', transition: 'all 0.15s',
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--s1)'; e.currentTarget.style.borderColor = 'var(--pink)'; e.currentTarget.style.color = 'var(--t1)'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--s2)'; e.currentTarget.style.borderColor = 'var(--bd)'; e.currentTarget.style.color = 'var(--t2)'; }}
+            >
+              <span style={{ fontSize: '16px', fontWeight: '300' }}>‹</span>
+              {tx.back2 || 'Back'}
+            </button>
+            {daily && (
+              <span style={{
+                fontSize: '12px', fontWeight: '700',
+                color: daily.postsUsed >= daily.postsMax ? '#fca5a5' : 'var(--pink)',
+                background: daily.postsUsed >= daily.postsMax ? 'rgba(220,38,38,0.12)' : 'rgba(255,0,144,0.08)',
+                border: `1px solid ${daily.postsUsed >= daily.postsMax ? 'rgba(220,38,38,0.3)' : 'rgba(255,0,144,0.2)'}`,
+                padding: '5px 13px', borderRadius: '99px',
+              }}><Icon name="text" size={14} style={{ verticalAlign: 'middle' }} /> {tx.dailyPost(daily.postsUsed, daily.postsMax)}</span>
+            )}
+          </div>
+        )}
+        {/* Hide StepBar on mobile */}
+        {!isMobile && <StepBar steps={tx.steps} current={step} />}
 
-        <div style={{ background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '20px', padding: '24px' }}>
+        <div style={{ background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: isMobile ? '16px' : '20px', padding: isMobile ? '16px' : '24px' }}>
           {/* ── Step 0: Category + IP ── */}
           {step === 0 && (
             <div style={{ animation: 'fadeIn 0.3s ease' }}>
@@ -715,13 +866,36 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(70px,1fr))', gap: '8px' }}>
                     {imgs.map((img, i) => (
-                      <div key={i} style={{ position: 'relative', aspectRatio: '1', borderRadius: '10px', overflow: 'hidden', border: `2px solid ${i === cover ? 'var(--pink)' : 'var(--bd)'}` }}>
-                        <div onClick={() => setCover(i)} style={{ width: '100%', height: '100%', cursor: 'pointer' }}>
-                          <img src={URL.createObjectURL(img)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                          {i === cover && <div style={{ position: 'absolute', top: '5px', left: '5px', background: 'var(--pink)', color: '#fff', fontSize: '8px', fontWeight: '800', padding: '2px 6px', borderRadius: '99px' }}>{tx.coverL}</div>}
-                        </div>
-                        <button onClick={(e) => { e.stopPropagation(); rmImg(i); }} style={{ position: 'absolute', top: '5px', right: '5px', width: '18px', height: '18px', background: 'rgba(0,0,0,0.65)', border: 'none', borderRadius: '50%', color: '#fff', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
-                        <button onClick={(e) => { e.stopPropagation(); setEditingImgIndex(i); }} title={tx.editImage} style={{ position: 'absolute', bottom: '5px', left: '5px', width: '22px', height: '22px', background: 'rgba(0,0,0,0.65)', border: 'none', borderRadius: '50%', color: '#fff', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✎</button>
+                      <div key={i} style={{ position: 'relative', aspectRatio: '1', borderRadius: '10px', overflow: 'hidden', border: `2px solid ${i === cover ? 'var(--pink)' : 'var(--bd)'}`, background: 'var(--s2)' }}>
+                        {img.loading ? (
+                          // Loading state
+                          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--s2)' }}>
+                            <div style={{ 
+                              width: '24px', height: '24px', border: '2px solid var(--bd)', 
+                              borderTopColor: 'var(--pink)', borderRadius: '50%',
+                              animation: 'spin 0.8s linear infinite'
+                            }} />
+                          </div>
+                        ) : img.error ? (
+                          // Error state
+                          <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(220,38,38,0.1)', gap: '4px' }}>
+                            <span style={{ fontSize: '20px' }}>⚠</span>
+                            <span style={{ fontSize: '9px', color: '#ff4d6d' }}>Error</span>
+                          </div>
+                        ) : (
+                          // Normal image
+                          <>
+                            <div onClick={() => setCover(i)} style={{ width: '100%', height: '100%', cursor: 'pointer' }}>
+                              <img src={img.preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" />
+                              {i === cover && <div style={{ position: 'absolute', top: '5px', left: '5px', background: 'var(--pink)', color: '#fff', fontSize: '8px', fontWeight: '800', padding: '2px 6px', borderRadius: '99px' }}>{tx.coverL}</div>}
+                            </div>
+                            <button onClick={(e) => { e.stopPropagation(); rmImg(i); }} style={{ position: 'absolute', top: '5px', right: '5px', width: '18px', height: '18px', background: 'rgba(0,0,0,0.65)', border: 'none', borderRadius: '50%', color: '#fff', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
+                            <button onClick={(e) => { e.stopPropagation(); setEditingImgIndex(i); }} title={tx.editImage} style={{ position: 'absolute', bottom: '5px', left: '5px', width: '22px', height: '22px', background: 'rgba(0,0,0,0.65)', border: 'none', borderRadius: '50%', color: '#fff', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✎</button>
+                          </>
+                        )}
+                        {img.loading && (
+                          <button onClick={(e) => { e.stopPropagation(); rmImg(i); }} style={{ position: 'absolute', top: '5px', right: '5px', width: '18px', height: '18px', background: 'rgba(0,0,0,0.65)', border: 'none', borderRadius: '50%', color: '#fff', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
+                        )}
                       </div>
                     ))}
                     {imgs.length < 6 && (
@@ -746,14 +920,37 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
           {/* ── Step 2: Details + Pricing + Multi-Product ── */}
           {step === 2 && (
             <div style={{ animation: 'fadeIn 0.3s ease' }}>
+              <FInput label={<span>{tx.titleL} <span style={{ color: 'var(--pink)' }}>*</span></span>} placeholder={tx.titlePh} value={f.title} onChange={(e) => sv('title', e.target.value)} maxLength={80} />
+              {showFE('title')}
               <FInput label={tx.seriesL} placeholder={tx.seriesPh} value={f.series} onChange={(e) => sv('series', e.target.value)} maxLength={50} />
               {showFE('series')}
-              <FInput label={`${tx.titleL} *`} placeholder={tx.titlePh} value={f.title} onChange={(e) => sv('title', e.target.value)} maxLength={80} />
-              {showFE('title')}
-              <FInput label={tx.descL} textarea rows={3} placeholder={tx.descPh} value={f.desc} onChange={(e) => sv('desc', e.target.value)} maxLength={120} />
+              <FInput label={tx.descL} textarea rows={4} placeholder={tx.descPh} value={f.desc} onChange={(e) => sv('desc', e.target.value)} maxLength={1000} />
               {showFE('desc')}
+              
+              {/* Officiality */}
+              <div style={{ marginBottom: '16px', marginTop: '16px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '9px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Officiality</label>
+                <div style={{ display: 'flex', gap: '7px' }}>
+                  {[
+                    { key: 'official', label: lang === 'zh' ? '官方' : lang === 'vi' ? 'Official' : 'Official' },
+                    { key: 'fanmade', label: lang === 'zh' ? '同人' : lang === 'vi' ? 'Fanmade' : 'Fanmade' },
+                    { key: 'handmade', label: lang === 'zh' ? '手作' : lang === 'vi' ? 'Handmade' : 'Handmade' },
+                  ].map((o) => (
+                    <button key={o.key} onClick={() => sv('officiality', o.key)}
+                      onMouseEnter={(e) => { if (f.officiality !== o.key) { e.currentTarget.style.borderColor = 'rgba(255,0,144,0.35)'; e.currentTarget.style.color = 'var(--t1)'; } }}
+                      onMouseLeave={(e) => { if (f.officiality !== o.key) { e.currentTarget.style.borderColor = 'var(--bd)'; e.currentTarget.style.color = 'var(--t2)'; } }}
+                      style={{
+                        flex: 1, padding: '9px 0', background: f.officiality === o.key ? 'rgba(255,0,144,0.12)' : 'var(--s2)',
+                        border: `1.5px solid ${f.officiality === o.key ? 'var(--pink)' : 'var(--bd)'}`, borderRadius: '10px',
+                        fontSize: '12.5px', fontWeight: f.officiality === o.key ? '700' : '500',
+                        color: f.officiality === o.key ? 'var(--pink)' : 'var(--t2)', cursor: 'pointer', transition: 'all 0.15s', textAlign: 'center'
+                      }}>{o.label}</button>
+                  ))}
+                </div>
+              </div>
+
               {/* Tags */}
-              <div style={{ marginTop: '12px' }}>
+              <div style={{ marginTop: '16px' }}>
                 <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '7px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{tx.tagL} ({f.tags.length}/10)</label>
                 {f.tags.length > 0 && (
                   <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '7px' }}>
@@ -776,28 +973,6 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                 {showFE('tagIn')}
               </div>
 
-              {/* Officiality */}
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '9px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Officiality</label>
-                <div style={{ display: 'flex', gap: '7px' }}>
-                  {[
-                    { key: 'official', label: lang === 'zh' ? '官方' : lang === 'vi' ? 'Official' : 'Official' },
-                    { key: 'fanmade', label: lang === 'zh' ? '同人' : lang === 'vi' ? 'Fanmade' : 'Fanmade' },
-                    { key: 'handmade', label: lang === 'zh' ? '手作' : lang === 'vi' ? 'Handmade' : 'Handmade' },
-                  ].map((o) => (
-                    <button key={o.key} onClick={() => sv('officiality', o.key)}
-                      onMouseEnter={(e) => { if (f.officiality !== o.key) { e.currentTarget.style.borderColor = 'rgba(255,0,144,0.35)'; e.currentTarget.style.color = 'var(--t1)'; } }}
-                      onMouseLeave={(e) => { if (f.officiality !== o.key) { e.currentTarget.style.borderColor = 'var(--bd)'; e.currentTarget.style.color = 'var(--t2)'; } }}
-                      style={{
-                        flex: 1, padding: '9px 0', background: f.officiality === o.key ? 'rgba(255,0,144,0.12)' : 'var(--s2)',
-                        border: `1.5px solid ${f.officiality === o.key ? 'var(--pink)' : 'var(--bd)'}`, borderRadius: '10px',
-                        fontSize: '12.5px', fontWeight: f.officiality === o.key ? '700' : '500',
-                        color: f.officiality === o.key ? 'var(--pink)' : 'var(--t2)', cursor: 'pointer', transition: 'all 0.15s', textAlign: 'center'
-                      }}>{o.label}</button>
-                  ))}
-                </div>
-              </div>
-
               {/* ── Divider ── */}
               <div style={{ height: '1px', background: 'var(--bd)', margin: '18px 0' }} />
 
@@ -807,7 +982,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                   {lang === 'zh' ? '📦 商品列表' : lang === 'vi' ? '📦 Danh sách sản phẩm' : '📦 Products'}
                   <span style={{ color: 'var(--pink)', marginLeft: '4px' }}>({products.length}/10)</span>
                 </span>
-                {products.length < 10 && (
+                {products.length < 10 && !uploading && (
                   <button onClick={() => { setProducts(p => [...p, { name: '', condKey: f.condKey, price: '', curr: f.curr, qty: 1, desc: '' }]); }}
                     {...tactile}
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.18)'; }}
@@ -839,6 +1014,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                         onChange={(e) => setProducts(p => p.map((vv, j) => j === i ? { ...vv, name: e.target.value } : vv))}
                         placeholder={lang === 'zh' ? '输入商品名称' : lang === 'vi' ? 'Nhập tên sản phẩm' : 'Enter product name'}
                         maxLength={80}
+                        onFocus={(e) => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                         style={{
                           flex: 1, padding: '10px 14px', background: 'var(--s1)', border: '1px solid var(--bd)',
                           borderRadius: '9px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit',
@@ -846,7 +1022,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                         }}
                       />
                       {i > 0 && (
-                        <button onClick={() => setProducts(p => { const n = p.filter((_, j) => j !== i); const fe = { ...fieldErrors }; delete fe[`var${i}`]; setFieldErrors(fe); return n; })}
+                        <button onClick={() => setProducts(p => { const n = p.filter((_, j) => j !== i); const fe = { ...fieldErrors }; delete fe[`var${i}`]; delete fe[`varName${i}`]; setFieldErrors(fe); return n; })}
                           onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(220,38,38,0.08)'; }}
                           onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                           style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '8px 14px', background: 'transparent', border: '1px solid rgba(220,38,38,0.3)', borderRadius: '9px', color: '#ff4d6d', fontSize: '13px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.15s', whiteSpace: 'nowrap' }}>
@@ -855,44 +1031,53 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                         </button>
                       )}
                     </div>
+                    {fieldErrors[`varName${i}`] && (
+                      <div style={{ fontSize: '11.5px', color: '#ff4d6d', marginTop: '5px', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                        <span>{fieldErrors[`varName${i}`]}</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Row: Condition | Price | Quantity */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1.2fr 0.8fr', gap: '18px', marginBottom: '16px' }}>
+                  <div className="post-page-grid" style={{ display: 'grid', gridTemplateColumns: '1.4fr 1.2fr 0.8fr', gap: '18px', marginBottom: '16px' }}>
                     {/* Condition */}
                     <div>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', fontWeight: '700', color: 'var(--t1)', marginBottom: '8px' }}>
                         {tx.condL}
                         <span style={{ cursor: 'help', opacity: 0.45, fontSize: '14px' }}>ⓘ</span>
                       </label>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      <select
+                        value={card.condKey}
+                        onChange={(e) => setProducts(p => p.map((vv, j) => j === i ? { ...vv, condKey: e.target.value } : vv))}
+                        style={{
+                          width: '100%', padding: '9px 12px', background: 'var(--s1)',
+                          border: '1px solid var(--bd)', borderRadius: '9px',
+                          fontSize: '13px', color: 'var(--t1)', outline: 'none',
+                          fontFamily: 'inherit', cursor: 'pointer',
+                          appearance: 'none',
+                          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
+                          backgroundRepeat: 'no-repeat',
+                          backgroundPosition: 'right 10px center',
+                        }}>
                         {Object.entries(COND_CMAP).map(([key, st]) => {
                           const clabel = lang === 'zh' ? st.label_zh : lang === 'vi' ? st.label_vi : st.label_en;
-                          const sel = card.condKey === key;
-                          return (
-                            <button key={key} onClick={() => setProducts(p => p.map((vv, j) => j === i ? { ...vv, condKey: key } : vv))}
-                              style={{
-                                padding: '7px 14px', background: sel ? 'rgba(255,0,144,0.10)' : 'var(--s1)',
-                                border: `1.5px solid ${sel ? 'var(--pink)' : 'var(--bd)'}`,
-                                borderRadius: '8px', fontSize: '13px', fontWeight: sel ? '700' : '500',
-                                color: sel ? 'var(--pink)' : 'var(--t2)', cursor: 'pointer', transition: 'all 0.15s', whiteSpace: 'nowrap',
-                              }}>{clabel}</button>
-                          );
+                          return <option key={key} value={key}>{clabel}</option>;
                         })}
-                      </div>
+                      </select>
                     </div>
 
                     {/* Price */}
                     <div>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', fontWeight: '700', color: 'var(--t1)', marginBottom: '8px' }}>
                         {tx.priceL}
-                        <span style={{ color: 'var(--pink)' }}>*</span>
+                        {i === 0 && <span style={{ color: 'var(--pink)' }}>*</span>}
                         <span style={{ cursor: 'help', opacity: 0.45, fontSize: '14px' }}>ⓘ</span>
                       </label>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div className="post-page-price-row" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <select
                           value={card.curr} onChange={(e) => setProducts(p => p.map((vv, j) => j === i ? { ...vv, curr: +e.target.value } : vv))}
-                          style={{ padding: '9px 10px', background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '9px', fontSize: '13.5px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', cursor: 'pointer' }}>
+                          onFocus={(e) => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                          style={{ padding: '9px 10px', background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '9px', fontSize: '13.5px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', cursor: 'pointer', flexShrink: 0 }}>
                           {tx.curr.map((c, ci) => <option key={ci} value={ci}>{c}</option>)}
                         </select>
                         <input
@@ -900,6 +1085,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                           onChange={(e) => setProducts(p => p.map((vv, j) => j === i ? { ...vv, price: e.target.value } : vv))}
                           type="text" inputMode="decimal"
                           placeholder="0.00"
+                          onFocus={(e) => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' })}
                           style={{ flex: 1, minWidth: '70px', padding: '9px 12px', background: 'var(--s1)', border: `1px solid ${fieldErrors[`var${i}`] ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '9px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit' }} />
                       </div>
                       {fieldErrors[`var${i}`] && (
@@ -909,11 +1095,10 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                       )}
                     </div>
 
-                    {/* Quantity */}
+                    {/* Quantity (optional) */}
                     <div>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', fontWeight: '700', color: 'var(--t1)', marginBottom: '8px' }}>
                         {lang === 'zh' ? '数量' : lang === 'vi' ? 'Số lượng' : 'Quantity'}
-                        <span style={{ color: 'var(--pink)' }}>*</span>
                       </label>
                       <div style={{ display: 'inline-flex', alignItems: 'center', background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '9px', overflow: 'hidden' }}>
                         <button onClick={() => setProducts(p => p.map((vv, j) => j === i ? { ...vv, qty: Math.max(1, (vv.qty || 1) - 1) } : vv))}
@@ -955,6 +1140,19 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                       </span>
                     </div>
                   </div>
+                  {/* Add next item button - inside each product card */}
+                  {products.length < 10 && !uploading && (
+                    <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px dashed var(--bd)' }}>
+                      <button onClick={() => { setProducts(p => [...p, { name: '', condKey: card.condKey, price: '', curr: card.curr, qty: 1, desc: '' }]); }}
+                        {...tactile}
+                        onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.18)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.4)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.06)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.2)'; e.currentTarget.style.transform = ''; }}
+                        style={{ width: '100%', padding: '8px 14px', background: 'rgba(255,0,144,0.06)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '9px', color: 'var(--pink)', fontSize: '12px', fontWeight: '700', cursor: 'pointer', transition: 'all 0.15s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '14px' }}>＋</span>
+                        {lang === 'zh' ? '添加下一个商品' : lang === 'vi' ? 'Thêm sản phẩm tiếp theo' : 'Add Next Item'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1069,46 +1267,60 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                       <div style={{ background: '#111', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '14px', overflow: 'hidden', width: '190px', flexShrink: 0 }}>
                         <div style={{ height: '130px', background: `linear-gradient(135deg,${G[0]},${G[1]})`, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' }}>
                           {imgs.length > 0 ? (
-                            <img src={URL.createObjectURL(imgs[cover])} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            <img src={imgs[cover]?.preview} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           ) : (
                             <span style={{ fontSize: '40px', opacity: 0.2 }}>{catIcon}</span>
                           )}
                           <div style={{ position: 'absolute', top: '8px', left: '8px', background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', color: '#fff', fontSize: '9px', fontWeight: '700', padding: '3px 8px', borderRadius: '99px', zIndex: 2 }}>{catDisplayName}</div>
                         </div>
                         <div style={{ padding: '11px' }}>
-                          {f.series && <div style={{ fontSize: '9px', fontWeight: '800', color: 'var(--pink)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '3px' }}>{f.series}</div>}
-                          <div style={{ fontSize: '12.5px', fontWeight: '700', lineHeight: 1.4, marginBottom: '7px' }}>{p0.name || f.title || '-'}</div>
                           <div style={{ fontSize: '15px', fontWeight: '800' }}>{fmt(p0.price, p0.curr)}</div>
                           {products.length > 1 && (
-                            <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--pink)', marginTop: '4px' }}>{lang === `共 ${products.length} 件`}</div>
+                            <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--pink)', marginTop: '4px' }}>{lang === 'zh' ? `共 ${products.length} 件` : lang === 'vi' ? `${products.length} sản phẩm` : `${products.length} Items`}</div>
                           )}
                         </div>
                       </div>
                       <div style={{ flex: 1, minWidth: '150px' }}>
+                        {/* Title */}
+                        <div style={{ padding: '8px 0', borderBottom: '1px solid var(--bd)', fontSize: '13px' }}>
+                          <span style={{ color: 'var(--t3)' }}>{lang === 'zh' ? '标题' : lang === 'vi' ? 'Tiêu đề' : 'Title'}</span>
+                          <div style={{ fontWeight: '700', marginTop: '3px', fontSize: '14px' }}>{(p0.name || f.title || '-').trim()}</div>
+                        </div>
+                        {/* Main description */}
+                        {(p0.desc || f.desc) && (
+                          <div style={{ padding: '8px 0', borderBottom: '1px solid var(--bd)', fontSize: '13px' }}>
+                            <span style={{ color: 'var(--t3)' }}>{lang === 'zh' ? '描述' : lang === 'vi' ? 'Mô tả' : 'Description'}</span>
+                            <div style={{ fontWeight: '500', marginTop: '3px', fontSize: '12px', color: 'var(--t2)', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{(p0.desc || f.desc || '-')}</div>
+                          </div>
+                        )}
                         {[
                           [tx.steps[0], catDisplayName],
                           ['IP', f.ip === '__other__' ? f.ipCustom : (f.ip ? getIpName(ipData) : '-')],
-                          [tx.condL, p0Label],
-                          [tx.priceL, fmt(p0.price, p0.curr)],
+                          [lang === 'zh' ? '系列' : lang === 'vi' ? 'Series' : 'Series', f.series || '-'],
+                          [lang === 'zh' ? '角色' : lang === 'vi' ? 'Nhân vật' : 'Character', f.character ? (ipData?.characters?.find(c => c.slug === f.character)?.nameEn || f.character) : '-'],
+                          [lang === 'zh' ? '官方性' : lang === 'vi' ? 'Tính chính thức' : 'Officiality', f.officiality || '-'],
                           [tx.shipL, tx.ship[f.ship]],
                           [tx.payMethodL, f.payMethod !== null ? (f.payMethod === 4 ? f.payMethodCustom || '-' : tx.payMethods[f.payMethod]) : '-'],
+                          [tx.cityL, f.city === 'Other' ? (f.cityCustom || '-') : (f.city || '-')],
+                          [tx.addressL, f.address || '-'],
+                          [lang === 'zh' ? '标签' : lang === 'vi' ? 'Tags' : 'Tags', f.tags && f.tags.length > 0 ? f.tags.join(', ') : '-'],
                         ].map(([k, v]) => (
-                          <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--bd)', fontSize: '13px' }}>
-                            <span style={{ color: 'var(--t3)' }}>{k}</span>
-                            <span style={{ fontWeight: '600' }}>{v}</span>
+                          <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--bd)', fontSize: '13px', gap: '12px' }}>
+                            <span style={{ color: 'var(--t3)', flexShrink: 0 }}>{k}</span>
+                            <span style={{ fontWeight: '600', textAlign: 'right', wordBreak: 'break-word' }}>{v}</span>
                           </div>
                         ))}
                       </div>
                     </div>
 
-                    {/* Products summary */}
-                    {products.length > 1 && (
+                    {/* Products summary - all items as equal cards */}
+                    {products.length > 0 && (
                       <div style={{ marginTop: '16px', padding: '14px', background: 'rgba(255,0,144,0.04)', border: '1px solid rgba(255,0,144,0.15)', borderRadius: '12px' }}>
                         <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--pink)', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                          {lang === `共 ${products.length} 個商品` || `${products.length} Products Total`}
+                          {lang === 'zh' ? `${products.length} 個商品` : lang === 'vi' ? `${products.length} sản phẩm` : `${products.length} Products`}
                         </div>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                          {products.slice(1).map((v, i) => {
+                          {products.map((v, i) => {
                             const vcLabel = (() => {
                               const st = COND_CMAP[v.condKey];
                               return st ? (lang === 'zh' ? st.label_zh : lang === 'vi' ? st.label_vi : st.label_en) : v.condKey;
@@ -1116,9 +1328,9 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                             return (
                               <div key={i} style={{
                                 background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '10px',
-                                padding: '8px 12px', minWidth: '150px',
+                                padding: '10px 14px', minWidth: '160px', flex: '1 1 calc(50% - 4px)',
                               }}>
-                                <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--pink)', marginBottom: '3px' }}>#{i + 2}{v.name ? ` · ${v.name}` : ''}</div>
+                                <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--pink)', marginBottom: '3px' }}>#{i + 1}{v.name ? ` · ${v.name}` : ''}</div>
                                 <div style={{ fontSize: '13px', fontWeight: '700' }}>
                                   {fmt(v.price, v.curr)}
                                 </div>
@@ -1144,17 +1356,80 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
             <div style={{ marginTop: '14px', padding: '11px 14px', background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(220,38,38,0.28)', borderRadius: '10px', fontSize: '13px', color: '#fca5a5', lineHeight: 1.5 }}>{submitError}</div>
           )}
 
-          {/* Navigation */}
-          <div style={{ display: 'flex', gap: '9px', marginTop: '20px' }}>
-            {step > 0 && <GhostBtn onClick={() => setStep((s) => s - 1)} style={{ flex: '0 0 74px' }}>{tx.back2}</GhostBtn>}
-            <PinkBtn disabled={!canNext[step] || uploading || (step === 4 && daily && daily.postsUsed >= daily.postsMax)} onClick={() => { if (!canNext[step]) return; if (step === 4) handleSubmit(); else goNext(); }} style={{ flex: 1 }}>
-              {uploading ? <span className="spinner-sm" /> : (step === 4 && daily && daily.postsUsed >= daily.postsMax) ? tx.dailyPostFull : step === 4 ? tx.submitBtn : tx.next}
-            </PinkBtn>
-          </div>
+          {/* Desktop Navigation */}
+          {!isMobile && (
+            <div style={{ display: 'flex', gap: '9px', marginTop: '20px' }}>
+              {step > 0 && <GhostBtn onClick={() => setStep((s) => s - 1)} style={{ flex: '0 0 74px' }}>{tx.back2}</GhostBtn>}
+              <PinkBtn disabled={!canNext[step] || uploading || (step === 4 && daily && daily.postsUsed >= daily.postsMax)} onClick={() => { if (!canNext[step]) return; if (step === 4) handleSubmit(); else goNext(); }} style={{ flex: 1 }}>
+                {uploading ? <span className="spinner-sm" /> : (step === 4 && daily && daily.postsUsed >= daily.postsMax) ? tx.dailyPostFull : step === 4 ? tx.submitBtn : tx.next}
+              </PinkBtn>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Mobile: Bottom fixed next button */}
+      {isMobile && (
+        <div style={{ 
+          position: 'fixed', 
+          bottom: 0, 
+          left: 0, 
+          right: 0, 
+          padding: '12px 16px 24px', 
+          background: 'linear-gradient(to top, rgba(8,8,8,0.98), rgba(8,8,8,0.9), transparent)',
+          backdropFilter: 'blur(20px)',
+          display: 'flex',
+          justifyContent: 'center',
+          zIndex: 100
+        }}>
+          <button
+            onClick={() => { if (!canNext[step] || uploading) return; if (step === 4) handleSubmit(); else goNext(); }}
+            disabled={!canNext[step] || uploading || (step === 4 && daily && daily.postsUsed >= daily.postsMax)}
+            style={{
+              width: '90%',
+              maxWidth: '400px',
+              height: '48px',
+              borderRadius: '14px',
+              fontSize: '15px',
+              fontWeight: '700',
+              cursor: canNext[step] && !uploading && !(step === 4 && daily && daily.postsUsed >= daily.postsMax) ? 'pointer' : 'default',
+              transition: 'all 0.2s',
+              border: 'none',
+              fontFamily: 'inherit',
+              background: !canNext[step] || uploading || (step === 4 && daily && daily.postsUsed >= daily.postsMax)
+                ? 'rgba(255,255,255,0.1)'
+                : 'linear-gradient(135deg, var(--pink), #ff0099)',
+              color: !canNext[step] || uploading || (step === 4 && daily && daily.postsUsed >= daily.postsMax)
+                ? 'rgba(255,255,255,0.35)'
+                : '#fff',
+              boxShadow: canNext[step] && !uploading && !(step === 4 && daily && daily.postsUsed >= daily.postsMax)
+                ? '0 8px 24px rgba(255,0,144,0.35)'
+                : 'none',
+              transform: 'translateZ(0)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px'
+            }}
+            onMouseDown={(e) => { 
+              if (canNext[step] && !uploading && !(step === 4 && daily && daily.postsUsed >= daily.postsMax)) {
+                e.currentTarget.style.transform = 'scale(0.97)';
+              }
+            }}
+            onMouseUp={(e) => { 
+              e.currentTarget.style.transform = 'scale(1)';
+            }}
+            onMouseLeave={(e) => { 
+              e.currentTarget.style.transform = 'scale(1)';
+            }}
+          >
+            {uploading ? <span className="spinner-sm" /> : (step === 4 && daily && daily.postsUsed >= daily.postsMax) ? tx.dailyPostFull : step === 4 ? tx.submitBtn : tx.next}
+          </button>
+        </div>
+      )}
+
       {editingImgIndex !== null && (
-        <ImageEditor open={editingImgIndex !== null} imageFile={imgs[editingImgIndex]} onSave={handleSaveEdit} onClose={() => setEditingImgIndex(null)} tx={tx} />
+        <ImageEditor open={editingImgIndex !== null} imageFile={imgs[editingImgIndex]?.file} onSave={handleSaveEdit} onClose={() => setEditingImgIndex(null)} tx={tx} />
       )}
     </div>
   );

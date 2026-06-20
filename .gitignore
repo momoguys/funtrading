@@ -20,3 +20,7 @@ server/*.db-wal
 *.tmp
 *.bak
 *~
+.env.local
+cookies.txt
+*.backup
+*.sh

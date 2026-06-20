@@ -30,13 +30,13 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
       });
       if (user.avatar) setAvatar(user.avatar);
 
-      if (user.nameUpdatedAt) {
-        const lastUpdate = new Date(user.nameUpdatedAt);
+      if (user.createdAt) {
+        const createdAt = new Date(user.createdAt);
         const now = new Date();
-        const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-        const elapsed = now - lastUpdate;
-        if (elapsed < thirtyDays) {
-          setNameDaysLeft(Math.ceil((thirtyDays - elapsed) / (24 * 60 * 60 * 1000)));
+        const fourteenDays = 14 * 24 * 60 * 60 * 1000;
+        const elapsed = now - createdAt;
+        if (elapsed < fourteenDays) {
+          setNameDaysLeft(Math.ceil((fourteenDays - elapsed) / (24 * 60 * 60 * 1000)));
         }
       }
 
@@ -104,6 +104,8 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
       // Revert to user avatar on failure
       setAvatar(user?.avatar || null);
     } finally {
+      // Cleanup: revoke the local preview URL
+      URL.revokeObjectURL(previewUrl);
       // Reset file input so same file can be selected again
       if (fileRef.current) fileRef.current.value = '';
     }

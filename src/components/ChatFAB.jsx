@@ -3,7 +3,7 @@ import { useAuth } from '../utils/AuthContext';
 import { api } from '../utils/api';
 
 // Unified floating chat hub — list ↔ chat in same panel with transition
-export default function ChatFAB({ tx }) {
+export default function ChatFAB({ tx, onNav, page }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [convs, setConvs] = useState([]);
@@ -18,6 +18,7 @@ export default function ChatFAB({ tx }) {
   const [sending, setSending] = useState(false);
   const bottomRef = useRef();
   const inputRef = useRef();
+  const fileInputRef = useRef(null);
 
   // Load conversations
   const loadConvs = useCallback(async () => {
@@ -72,20 +73,30 @@ export default function ChatFAB({ tx }) {
     } catch {}
   }, [user]);
 
-  // WebSocket receive (auth via cookie)
+  // Keep chatPeer ref for WebSocket callback
+  const chatPeerRef = useRef(null);
+  useEffect(() => { chatPeerRef.current = chatPeer; }, [chatPeer]);
+
+  // WebSocket receive (auth via cookie) - single connection per user session
   useEffect(() => {
     if (!user) return;
     const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`);
     sock.onmessage = (e) => {
       try {
         const m = JSON.parse(e.data);
-        if (m.type === 'msg' && m.from === chatPeer?.id) {
-          setMsgs((p) => [...p, m]);
+        if (m.type === 'msg') {
+          // If currently chatting with this peer, add to messages
+          if (m.from === chatPeerRef.current?.id) {
+            setMsgs((p) => [...p, m]);
+          }
+          // Always refresh conversations list to show new message
+          loadConvs();
+          pollUnread();
         }
       } catch {}
     };
     return () => { sock.close(); };
-  }, [user, chatPeer?.id]);
+  }, [user, loadConvs, pollUnread]);
 
   // Auto-scroll
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs]);
@@ -103,21 +114,124 @@ export default function ChatFAB({ tx }) {
     loadConvs();
   };
 
+  // Poll for new messages every 1 second when in chat
+  useEffect(() => {
+    if (!user || !chatPeer) return;
+    const iv = setInterval(async () => {
+      try {
+        const latestMsg = msgs[msgs.length - 1];
+        const since = latestMsg?.created_at || latestMsg?.createdAt || '1970-01-01';
+        const d = await api.getMessagesSince(chatPeer.id, since);
+        if (d.messages && d.messages.length > 0) {
+          // Filter out messages sent by myself to avoid duplicates
+          const newMessages = d.messages.filter(m => m.sender_id !== user.id);
+          if (newMessages.length > 0) {
+            setMsgs((p) => [...p, ...newMessages]);
+          }
+        }
+      } catch {}
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [user, chatPeer, msgs.length]);
+
   const send = async () => {
     const t = text.trim();
     if (!t || !chatPeer) return;
+    
+    // Prevent self-chat
+    if (chatPeer.id === user.id) {
+      alert(tx.cannotChatSelf || "You cannot send messages to yourself");
+      return;
+    }
+    
     setSending(true);
     setText('');
     const now = new Date().toISOString();
     setMsgs((p) => [...p, { id: 0, content: t, from: user.id, to: chatPeer.id, fromName: user.name, createdAt: now }]);
     try {
-      await api.sendMessage(chatPeer.id, t);
-      loadMsgs(chatPeer.id);
+      const result = await api.sendMessage(chatPeer.id, t);
+      // Replace optimistic message with real one
+      setMsgs((p) => p.map(m => m.id === 0 ? { ...m, id: result.id, created_at: result.created_at } : m));
     } catch {
       setMsgs((p) => p.filter(m => m.id !== 0));
     } finally {
       setSending(false);
       inputRef.current?.focus();
+    }
+  };
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    const maxSize = 5 * 1024 * 1024;
+    if (file.size > maxSize) {
+      alert(tx?.chatImageTooBig || 'Image too large. Max size is 5MB.');
+      e.target.value = '';
+      return;
+    }
+
+    if (!chatPeer || chatPeer.id === user.id) {
+      alert(tx?.chatSelfMsg || 'Cannot send message to yourself.');
+      e.target.value = '';
+      return;
+    }
+
+    setSending(true);
+    const now = new Date().toISOString();
+    
+    const previewUrl = URL.createObjectURL(file);
+    setMsgs((p) => [...p, { id: 0, type: 'image', content: previewUrl, from: user.id, to: chatPeer.id, fromName: user.name, createdAt: now }]);
+
+    try {
+      const result = await api.sendImageMessage(chatPeer.id, file);
+      setMsgs((p) => p.map(m => m.id === 0 ? { ...m, id: result.id, content: result.url, mediaType: 'image', created_at: result.created_at } : m));
+    } catch (err) {
+      setMsgs((p) => p.filter(m => m.id !== 0));
+      alert(err.message || tx?.chatImageFailed || 'Image upload failed');
+    } finally {
+      setSending(false);
+      URL.revokeObjectURL(previewUrl);
+      e.target.value = '';
+    }
+  };
+
+  const handleDrop = async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    
+    if (!file.type.startsWith('image/')) {
+      alert(tx?.chatInvalidFile || 'Please drop an image file.');
+      return;
+    }
+    
+    const maxSize = 5 * 1024 * 1024;
+    if (file.size > maxSize) {
+      alert(tx?.chatImageTooBig || 'Image too large. Max size is 5MB.');
+      return;
+    }
+
+    if (!chatPeer || chatPeer.id === user.id) {
+      alert(tx?.chatSelfMsg || 'Cannot send message to yourself.');
+      return;
+    }
+
+    setSending(true);
+    const now = new Date().toISOString();
+    
+    const previewUrl = URL.createObjectURL(file);
+    setMsgs((p) => [...p, { id: 0, type: 'image', content: previewUrl, from: user.id, to: chatPeer.id, fromName: user.name, createdAt: now }]);
+
+    try {
+      const result = await api.sendImageMessage(chatPeer.id, file);
+      setMsgs((p) => p.map(m => m.id === 0 ? { ...m, id: result.id, content: result.url, mediaType: 'image', created_at: result.created_at } : m));
+    } catch (err) {
+      setMsgs((p) => p.filter(m => m.id !== 0));
+      alert(err.message || tx?.chatImageFailed || 'Image upload failed');
+    } finally {
+      setSending(false);
+      URL.revokeObjectURL(previewUrl);
     }
   };
 
@@ -141,10 +255,10 @@ export default function ChatFAB({ tx }) {
   if (!user) return null;
 
   return (
-    <div ref={panelRef} style={{ position: 'fixed', bottom: '20px', right: '20px', zIndex: 910 }}>
+    <div ref={panelRef} className="chat-fab-root" style={{ position: 'fixed', bottom: '20px', right: '20px', zIndex: 910 }}>
       {/* Panel */}
       {open && (
-        <div style={{
+        <div className="chat-fab-panel" style={{
           position: 'absolute', bottom: '60px', right: '0',
           width: '320px', height: '440px', background: '#141414',
           borderRadius: '16px', border: '1px solid rgba(255,255,255,0.08)',
@@ -247,16 +361,27 @@ export default function ChatFAB({ tx }) {
                   onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t1)'; }}
                   onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t2)'; }}
                 >←</button>
-                <div style={{
-                  width: '30px', height: '30px', borderRadius: '50%', flexShrink: 0,
-                  background: chatPeer.color || '#555', overflow: 'hidden',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '11px', fontWeight: '800', color: '#fff'
-                }}>
-                  {chatPeer.avatar
-                    ? <img src={chatPeer.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    : (chatPeer.name || '?')[0].toUpperCase()
-                  }
+                <div style={{ position: 'relative' }}>
+                  <div style={{
+                    width: '30px', height: '30px', borderRadius: '50%', flexShrink: 0,
+                    background: chatPeer.color || '#555', overflow: 'hidden',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '11px', fontWeight: '800', color: '#fff'
+                  }}>
+                    {chatPeer.avatar
+                      ? <img src={chatPeer.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      : (chatPeer.name || '?')[0].toUpperCase()
+                    }
+                  </div>
+                  {/* Red dot for unread messages */}
+                  {convs.find(c => c.peer_id === chatPeer.id)?.unread > 0 && (
+                    <div style={{
+                      position: 'absolute', right: '-2px', bottom: '-2px',
+                      width: '10px', height: '10px', borderRadius: '50%',
+                      background: '#ff0090', boxShadow: '0 0 8px rgba(255,0,144,0.6)',
+                      border: '2px solid #1a1a1a'
+                    }} />
+                  )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '13px', fontWeight: '700' }}>{chatPeer.name}</div>
@@ -266,20 +391,43 @@ export default function ChatFAB({ tx }) {
               </div>
 
               {/* Messages */}
-              <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div 
+                style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '6px' }}
+                onDrop={(e) => handleDrop(e)}
+                onDragOver={(e) => e.preventDefault()}
+                onDragEnter={(e) => e.preventDefault()}
+              >
                 {msgs.map((m, i) => {
                   const mine = m.sender_id === user.id || m.from === user.id;
+                  const isImage = m.type === 'image' || m.mediaType === 'image' || m.content?.startsWith('/uploads/') || m.content?.startsWith('blob:');
+                  // Convert relative paths to absolute URLs
+                  const imageSrc = m.content?.startsWith('/') ? `${window.location.origin}${m.content}` : m.content;
                   return (
                     <div key={m.id || `opt-${i}`} style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
                       <div style={{
-                        maxWidth: '80%', padding: '8px 12px', borderRadius: '14px',
+                        maxWidth: '80%', padding: isImage ? '4px' : '8px 12px', borderRadius: '14px',
                         background: mine ? 'var(--pink)' : 'rgba(255,255,255,0.06)',
                         color: mine ? '#fff' : 'var(--t1)', fontSize: '13px',
                         lineHeight: 1.45, wordBreak: 'break-word',
                         borderBottomRightRadius: mine ? '4px' : '14px',
                         borderBottomLeftRadius: mine ? '14px' : '4px',
                       }}>
-                        <div>{m.content}</div>
+                        {isImage ? (
+                          <img 
+                            src={imageSrc} 
+                            alt="Image"
+                            style={{ 
+                              maxWidth: '200px', 
+                              maxHeight: '200px', 
+                              borderRadius: '8px',
+                              objectFit: 'cover',
+                              cursor: 'pointer'
+                            }}
+                            onClick={() => window.open(imageSrc, '_blank')}
+                          />
+                        ) : (
+                          <div>{m.content}</div>
+                        )}
                         <div style={{ fontSize: '9px', opacity: 0.5, textAlign: 'right', marginTop: '2px' }}>
                           {fmt(m.created_at || m.createdAt)}
                         </div>
@@ -292,6 +440,27 @@ export default function ChatFAB({ tx }) {
 
               {/* Input */}
               <div style={{ display: 'flex', padding: '10px 12px', borderTop: '1px solid var(--bd)', gap: '8px', flexShrink: 0 }}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageUpload}
+                  ref={fileInputRef}
+                  style={{ display: 'none' }}
+                />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={sending}
+                  style={{
+                    width: '36px', height: '36px', borderRadius: '50%', flexShrink: 0,
+                    background: sending ? 'var(--s3)' : 'var(--s2)',
+                    border: '1px solid var(--bd)', color: sending ? 'var(--t3)' : 'var(--t2)',
+                    cursor: sending ? 'not-allowed' : 'pointer',
+                    fontSize: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    transition: 'all 0.15s'
+                  }}
+                  onMouseEnter={(e) => { if (!sending) e.currentTarget.style.background = 'var(--s1)'; }}
+                  onMouseLeave={(e) => { if (!sending) e.currentTarget.style.background = 'var(--s2)'; }}
+                >📷</button>
                 <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } }}
                   placeholder="Type a message..." maxLength={500}
@@ -316,30 +485,76 @@ export default function ChatFAB({ tx }) {
         </div>
       )}
 
-      {/* FAB button */}
-      <button onClick={() => { setOpen(!open); if (!open) { loadConvs(); pollUnread(); } }}
-        onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
-        onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-        style={{
-          width: '52px', height: '52px', borderRadius: '50%',
-          background: 'var(--pink)',
-          border: '2px solid rgba(255,255,255,0.15)',
-          boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
-          cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: '22px', transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
-          position: 'relative',
-        }}>
-        💬
-        {unreadTotal > 0 && (
-          <span style={{
-            position: 'absolute', top: '-4px', right: '-6px',
-            minWidth: '18px', height: '18px', borderRadius: '99px',
-            background: '#ef4444', color: '#fff', fontSize: '10px', fontWeight: '800',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '0 5px', boxShadow: '0 0 10px rgba(239,68,68,0.5)'
-          }}>{unreadTotal > 99 ? '99+' : unreadTotal}</span>
+      {/* FAB buttons - vertical stack */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+        {/* Post button - white "+" on pink */}
+        <button 
+          onClick={() => onNav('post')}
+          className="chat-fab-button"
+          onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+          style={{
+            width: '52px', height: '52px', borderRadius: '50%',
+            background: 'var(--pink)',
+            border: '2px solid rgba(255,255,255,0.15)',
+            boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
+            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: '28px', fontWeight: '300', color: '#fff',
+            transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
+            position: 'relative',
+          }}>
+          +
+        </button>
+
+        <button onClick={() => { setOpen(!open); if (!open) { loadConvs(); pollUnread(); } }}
+          className="chat-fab-button"
+          onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+          style={{
+            width: '52px', height: '52px', borderRadius: '50%',
+            background: 'var(--pink)',
+            border: '2px solid rgba(255,255,255,0.15)',
+            boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
+            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: '22px', transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
+            position: 'relative',
+          }}>
+          💬
+          {unreadTotal > 0 && (
+            <span style={{
+              position: 'absolute', top: '-4px', right: '-6px',
+              minWidth: '18px', height: '18px', borderRadius: '99px',
+              background: '#ef4444', color: '#fff', fontSize: '10px', fontWeight: '800',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              padding: '0 5px', boxShadow: '0 0 10px rgba(239,68,68,0.5)'
+            }}>{unreadTotal > 99 ? '99+' : unreadTotal}</span>
+          )}
+        </button>
+
+        {/* Refresh / Random shuffle button - only on home page */}
+        {page === 'home' && (
+          <button
+            onClick={() => { window.dispatchEvent(new CustomEvent('refreshFeed')); }}
+            className="chat-fab-button"
+            onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+            style={{
+              width: '52px', height: '52px', borderRadius: '50%',
+              background: 'var(--pink)',
+              border: '2px solid rgba(255,255,255,0.15)',
+              boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
+              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '22px', transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
+              position: 'relative',
+            }}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="23 4 23 10 17 10" />
+              <polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+          </button>
         )}
-      </button>
+      </div>
     </div>
   );
 }

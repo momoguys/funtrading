@@ -6,28 +6,54 @@ function getCsrfToken() {
   return match ? match[1] : '';
 }
 
-async function request(path, options = {}) {
+async function request(path, options = {}, retryCount = 0) {
   const headers = { ...options.headers };
   if (options.body && !(options.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }
   // CSRF token required for any mutating (non-GET) request
   const method = (options.method || 'GET').toUpperCase();
+  const csrfToken = getCsrfToken();
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    headers['x-csrf-token'] = getCsrfToken();
+    headers['x-csrf-token'] = csrfToken;
   }
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include' // Include cookies for httpOnly auth
-  });
-  const data = await res.json();
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include' // Include cookies for httpOnly auth
+    });
+  } catch (networkErr) {
+    console.error(`[API] ${method} ${path} → network error`, networkErr);
+    throw new Error('Network error, please check your connection and try again');
+  }
+  // Handle empty responses (e.g., 204 No Content) or non-JSON responses gracefully
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch (parseErr) {
+      console.error(`[API] ${method} ${path} → JSON parse failed`, text.slice(0, 200));
+      throw new Error('Server returned an invalid response. Please try again.');
+    }
+  }
   if (!res.ok) {
+    console.warn(`[API] ${method} ${path} → ${res.status}`, data?.error || '');
     if (res.status === 401) {
       // Cookie 已失效或不匹配，通知 AuthContext 登出
       window.dispatchEvent(new CustomEvent('funoshi-auth-fail', { detail: { path } }));
     }
-    throw new Error(data.error || 'Request failed');
+    // Handle CSRF token failure - try to refresh and retry once
+    if (res.status === 403 && data?.error?.includes('CSRF') && retryCount === 0) {
+      console.log('[API] CSRF failed, refreshing token...');
+      // First, make a GET request to refresh CSRF token
+      await fetch(`${API_BASE}/auth/me`, { credentials: 'include' });
+      // Retry the original request with the new token
+      return request(path, options, retryCount + 1);
+    }
+    throw new Error(data?.error || 'Request failed');
   }
   return data;
 }
@@ -110,8 +136,15 @@ export const api = {
 
   // P2P Chat
   getMessages: (peerId) => request(`/chat/${peerId}`),
+  getMessagesSince: (peerId, since) => request(`/chat/${peerId}/since/${encodeURIComponent(since)}`),
   getConversations: () => request('/chat/conversations'),
   sendMessage: (to, content) => request('/messages', { method: 'POST', body: JSON.stringify({ to, content }) }),
+  sendImageMessage: (to, file) => {
+    const fd = new FormData();
+    fd.append('to', to);
+    fd.append('image', file);
+    return request('/messages/image', { method: 'POST', body: fd });
+  },
   getUnreadMsgCount: () => request('/messages/unread'),
   markChatRead: (peerId) => request(`/chat/${peerId}/read`, { method: 'PATCH' }),
 };

@@ -9,6 +9,7 @@ import AppHeader from './components/Header';
 import Footer from './components/Footer';
 import ErrorBoundary from './components/ErrorBoundary';
 import ChatFAB from './components/ChatFAB';
+import { useMedia } from './utils/useMedia';
 
 // Lazy-loaded page components - only loaded when navigated to
 const HomePage = lazy(() => import('./components/HomePage'));
@@ -41,12 +42,83 @@ const PageLoader = () => (
 function PriceEditModal({ item, tx, onClose, onSaved }) {
   const rawPrice = String(item.price || '').replace(/[^0-9.]/g, '');
   const [price, setPrice] = useState(rawPrice);
-  const [currency, setCurrency] = useState(item.currency && ['₫', 'NT$', 'USD'].indexOf(item.currency) >= 0 ? ['₫', 'NT$', 'USD'].indexOf(item.currency) : 0);
+  // Robust currency index resolution: map item.currency to tx.curr index (0=₫, 1=NT$, 2=USD)
+  const initialCurrency = (() => {
+    const cur = item.currency || '';
+    // Direct match against tx.curr array
+    const idx = (tx.curr || ['₫', 'NT$', 'USD']).indexOf(cur);
+    if (idx >= 0) return idx;
+    // Fallback: normalize common variants
+    if (cur === '₫' || cur === 'VND') return 0;
+    if (cur === 'NT$' || cur === 'TWD') return 1;
+    if (cur === 'USD' || cur === '$') return 2;
+    return 0;
+  })();
+  const [currency, setCurrency] = useState(initialCurrency);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Combo (group) items state
+  const isCombo = !!item.groupId;
+  const [groupItems, setGroupItems] = useState([]);
+  const [groupPrices, setGroupPrices] = useState({});
+  const [groupCurrencies, setGroupCurrencies] = useState({});
+  const [groupLoading, setGroupLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isCombo) return;
+    setGroupLoading(true);
+    api.getItemGroup(item.id).then((d) => {
+      const items = d.items || [];
+      setGroupItems(items);
+      const prices = {};
+      const curs = {};
+      for (const gi of items) {
+        prices[gi.id] = String(gi.price || '').replace(/[^0-9.]/g, '');
+        const cur = gi.currency || '';
+        let idx = (tx.curr || ['₫', 'NT$', 'USD']).indexOf(cur);
+        if (idx < 0) {
+          if (cur === '₫' || cur === 'VND') idx = 0;
+          else if (cur === 'NT$' || cur === 'TWD') idx = 1;
+          else if (cur === 'USD' || cur === '$') idx = 2;
+          else idx = 0;
+        }
+        curs[gi.id] = idx;
+      }
+      setGroupPrices(prices);
+      setGroupCurrencies(curs);
+    }).catch(() => {}).finally(() => setGroupLoading(false));
+  }, [isCombo, item.id]);
+
   const handleSave = async () => {
     setError('');
+    if (isCombo) {
+      // Save all combo items
+      try {
+        setSaving(true);
+        const savedItems = [];
+        for (const gi of groupItems) {
+          const p = groupPrices[gi.id] || '';
+          if (!p && p !== '0') continue;
+          const ci = groupCurrencies[gi.id] || 0;
+          const cur = tx.curr[ci];
+          const priceStr = ci === 0 ? `${p} ${cur}` : `${cur}${p}`;
+          const data = await api.updateItem(gi.id, {
+            price: priceStr,
+            currency: cur,
+            priceValue: parseFloat(p) || 0,
+          });
+          if (data.item) savedItems.push(data.item);
+        }
+        onSaved && onSaved(savedItems[0]);
+        onClose();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     const pr = validate(price, [required, isPrice], tx);
     if (!pr.valid) { setError(pr.error); return; }
     try {
@@ -60,7 +132,6 @@ function PriceEditModal({ item, tx, onClose, onSaved }) {
       });
       onSaved && onSaved(data.item);
       onClose();
-      window.location.reload();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -70,22 +141,45 @@ function PriceEditModal({ item, tx, onClose, onSaved }) {
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', padding: '20px', animation: 'fadeIn 0.25s cubic-bezier(0.33, 1, 0.68, 1)' }} onClick={onClose}>
-      <div style={{ background: '#1a1a1e', border: '1px solid var(--bd)', borderRadius: '20px', padding: '28px 24px', maxWidth: '380px', width: '100%', animation: 'scaleIn 0.3s cubic-bezier(0.33, 1, 0.68, 1)' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ fontSize: '18px', fontWeight: '800', marginBottom: '20px' }}>{tx.editPriceTitle}</div>
-        <div style={{ marginBottom: '14px' }}>
-          <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '7px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{tx.editPriceLabel}</label>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <select value={currency} onChange={(e) => setCurrency(+e.target.value)} style={{ padding: '10px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', cursor: 'pointer' }}>
-              {tx.curr.map((c, i) => <option key={i} value={i}>{c}</option>)}
-            </select>
-            <input value={price} onChange={(e) => setPrice(e.target.value)} type="text" inputMode="decimal" placeholder={tx.pricePh} style={{ flex: 1, padding: '10px 12px', background: 'var(--s2)', border: `1px solid ${error ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit' }} />
+      <div style={{ background: '#1a1a1e', border: '1px solid var(--bd)', borderRadius: '20px', padding: '28px 24px', maxWidth: isCombo ? '460px' : '380px', width: '100%', maxHeight: '85vh', overflowY: 'auto', animation: 'scaleIn 0.3s cubic-bezier(0.33, 1, 0.68, 1)' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ fontSize: '18px', fontWeight: '800', marginBottom: '20px' }}>{tx.editPriceTitle}{isCombo ? (tx.comboItems ? ` · ${tx.comboItems}` : ' · Combo') : ''}</div>
+        {isCombo ? (
+          groupLoading ? (
+            <div style={{ padding: '20px', textAlign: 'center', color: 'var(--t3)', fontSize: '13px' }}>...</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {groupItems.map((gi, idx) => (
+                <div key={gi.id} style={{ padding: '12px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '12px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--t1)', marginBottom: '8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ color: 'var(--t3)', marginRight: '6px' }}>#{idx + 1}</span>{gi.title}
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <select value={groupCurrencies[gi.id] || 0} onChange={(e) => setGroupCurrencies(prev => ({ ...prev, [gi.id]: +e.target.value }))} style={{ padding: '8px', background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '8px', fontSize: '13px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', cursor: 'pointer' }}>
+                      {tx.curr.map((c, i) => <option key={i} value={i}>{c}</option>)}
+                    </select>
+                    <input value={groupPrices[gi.id] || ''} onChange={(e) => setGroupPrices(prev => ({ ...prev, [gi.id]: e.target.value }))} type="text" inputMode="decimal" placeholder={tx.pricePh} style={{ flex: 1, padding: '8px 10px', background: 'var(--s1)', border: '1px solid var(--bd)', borderRadius: '8px', fontSize: '13px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit' }} />
+                  </div>
+                </div>
+              ))}
+              {error && <div style={{ fontSize: '11px', color: '#fca5a5' }}>{error}</div>}
+            </div>
+          )
+        ) : (
+          <div style={{ marginBottom: '14px' }}>
+            <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '7px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{tx.editPriceLabel}</label>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <select value={currency} onChange={(e) => setCurrency(+e.target.value)} style={{ padding: '10px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', cursor: 'pointer' }}>
+                {tx.curr.map((c, i) => <option key={i} value={i}>{c}</option>)}
+              </select>
+              <input value={price} onChange={(e) => setPrice(e.target.value)} type="text" inputMode="decimal" placeholder={tx.pricePh} style={{ flex: 1, padding: '10px 12px', background: 'var(--s2)', border: `1px solid ${error ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit' }} />
+            </div>
+            {error && <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '6px' }}>{error}</div>}
           </div>
-          {error && <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '6px' }}>{error}</div>}
-        </div>
-        <div style={{ fontSize: '11px', color: 'var(--t3)', marginBottom: '16px' }}>{tx.price || 'Giá hiện tại'}: {item.price}</div>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        )}
+        {!isCombo && <div style={{ fontSize: '11px', color: 'var(--t3)', marginBottom: '16px' }}>{tx.price || 'Giá hiện tại'}: {item.price}</div>}
+        <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
           <button onClick={onClose} style={{ flex: 1, padding: '11px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--bd)', borderRadius: '12px', color: 'var(--t2)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>{tx.cancel || 'Cancel'}</button>
-          <button onClick={handleSave} disabled={saving} style={{ flex: 1, padding: '11px', background: 'var(--pink)', border: 'none', borderRadius: '12px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: 'pointer', opacity: saving ? 0.6 : 1 }}>{saving ? '...' : tx.editPriceBtn}</button>
+          <button onClick={handleSave} disabled={saving || (isCombo && groupLoading)} style={{ flex: 1, padding: '11px', background: 'var(--pink)', border: 'none', borderRadius: '12px', color: '#fff', fontSize: '13px', fontWeight: '700', cursor: 'pointer', opacity: (saving || (isCombo && groupLoading)) ? 0.6 : 1 }}>{saving ? '...' : tx.editPriceBtn}</button>
         </div>
       </div>
     </div>
@@ -106,7 +200,6 @@ function DescEditModal({ item, tx, onClose, onSaved }) {
       const data = await api.updateItem(item.id, { desc: desc.trim() });
       onSaved && onSaved(data.item);
       onClose();
-      window.location.reload();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -120,7 +213,7 @@ function DescEditModal({ item, tx, onClose, onSaved }) {
         <div style={{ fontSize: '18px', fontWeight: '800', marginBottom: '20px' }}>{tx.editDescTitle}</div>
         <div style={{ marginBottom: '14px' }}>
           <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '7px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{tx.editDescLabel}</label>
-          <textarea value={desc} onChange={(e) => setError('') || setDesc(e.target.value)} rows={5} maxLength={120} style={{ width: '100%', padding: '10px 12px', background: 'var(--s2)', border: `1px solid ${error ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box' }} />
+          <textarea value={desc} onChange={(e) => setError('') || setDesc(e.target.value)} rows={6} maxLength={1000} style={{ width: '100%', padding: '10px 12px', background: 'var(--s2)', border: `1px solid ${error ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '10px', fontSize: '14px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box' }} />
           {error && <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '6px' }}>{error}</div>}
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
@@ -215,6 +308,7 @@ function DelistModal({ item, tx, onClose, onDelisted }) {
 /* ── App ── */
 function App() {
   const { user } = useAuth();
+  const isMobile = useMedia('(max-width: 768px)');
   const [page, setPage] = useState('home');
   const [lang, setLang] = useState(() => {
     try {
@@ -228,6 +322,7 @@ function App() {
   });
   const [selItem, setSelItem] = useState(null);
   const [selSeller, setSelSeller] = useState(null);
+  const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
   const [prevPage, setPrevPage] = useState('home');
   const [search, setSearch] = useState('');
   const [editItem, setEditItem] = useState(null);
@@ -398,20 +493,37 @@ function App() {
     }
   }, [user]);
 
+  // 用 ref 追踪正在切换中的 itemId，避免抖动期间重复点击
+  const favTogglingRef = useRef(new Set());
   const toggleFav = useCallback(async (itemId) => {
     if (!user) return;
-    try {
-      if (favIds.includes(itemId)) {
-        await api.removeFavorite(itemId);
-        setFavIds(prev => prev.filter(id => id !== itemId));
-      } else {
-        await api.addFavorite(itemId);
-        setFavIds(prev => [...prev, itemId]);
-      }
-    } catch (e) {
-      console.error('Toggle favorite failed:', e);
-    }
-  }, [user, favIds]);
+    // 防抖：同一商品请求进行中时忽略后续点击
+    if (favTogglingRef.current.has(itemId)) return;
+    favTogglingRef.current.add(itemId);
+    // 使用函数式更新获取当前状态，避免依赖favIds
+    setFavIds(prev => {
+      const isFav = prev.includes(itemId);
+      // 乐观更新：立即改变 UI
+      const newFavIds = isFav ? prev.filter(id => id !== itemId) : [...prev, itemId];
+      // 异步更新服务器
+      (async () => {
+        try {
+          if (isFav) {
+            await api.removeFavorite(itemId);
+          } else {
+            await api.addFavorite(itemId);
+          }
+        } catch (e) {
+          // 失败时回滚
+          console.error('Toggle favorite failed:', e);
+          setFavIds(prev => isFav ? [...prev, itemId] : prev.filter(id => id !== itemId));
+        } finally {
+          favTogglingRef.current.delete(itemId);
+        }
+      })();
+      return newFavIds;
+    });
+  }, [user]);
 
   const nav = (p) => {
     if (p === 'post' && !user) { pushPage('auth'); return; }
@@ -424,6 +536,8 @@ function App() {
   const openItem = (item) => {
     if (!user) { pushPage('auth'); return; }
     setSelItem(item);
+    // Clear saved scroll position so the new item page starts at top
+    delete scrollPositions.current['item'];
     pushPage('item', { item });
   };
   const openSeller = (seller) => { setSelSeller(seller); pushPage('seller', { seller }); };
@@ -438,20 +552,26 @@ function App() {
   const handleEditItem = useCallback((item) => setEditItem(item), []);
   const handleDelistItem = useCallback((item) => setDelistItem(item), []);
   const handleDescEditItem = useCallback((item) => setDescEditItem(item), []);
-  const handleItemSaved = useCallback((updated) => { setSelItem(updated); }, []);
+  const handleItemSaved = useCallback((updated) => {
+    setSelItem(updated);
+    setHomeRefreshSignal(s => s + 1);
+  }, []);
   const handleItemDelisted = useCallback((updated) => { setSelItem(updated); }, []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
-      <AppHeader page={page} setPage={nav} lang={lang} setLang={setLang} tx={tx} search={search} onSearch={setSearch} onViewItem={openItem} />
+      {/* Hide header on mobile for auth, item and post pages */}
+      {!(isMobile && (page === 'auth' || page === 'item' || page === 'post')) && (
+        <AppHeader page={page} setPage={nav} lang={lang} setLang={setLang} tx={tx} search={search} onSearch={setSearch} onViewItem={openItem} />
+      )}
       <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
         <Suspense fallback={<PageLoader />}>
         <div style={{ display: page === 'home' ? undefined : 'none', height: '100%' }}>
-          <HomePage    lang={lang} tx={tx} onView={openItem} onViewSeller={openSeller} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} search={search} onSearch={setSearch} onPost={() => nav('post')} favIds={favIds} onToggleFav={toggleFav} categories={categories} ips={ips} tagDefs={tagDefs} initialTag={homeTagFilter} onTagApplied={() => setHomeTagFilter(null)} />
+          <HomePage lang={lang} setLang={setLang} tx={tx} onView={openItem} onViewSeller={openSeller} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} search={search} onSearch={setSearch} onPost={() => nav('post')} favIds={favIds} onToggleFav={toggleFav} categories={categories} ips={ips} tagDefs={tagDefs} initialTag={homeTagFilter} onTagApplied={() => setHomeTagFilter(null)} onNav={onNav} refreshSignal={homeRefreshSignal} />
         </div>
         {page === 'item'    && selItem      && <ItemPage    item={selItem} tx={tx} onBack={goBack} onViewSeller={openSeller} onView={openItem} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} favIds={favIds} onToggleFav={toggleFav} ips={ips} categories={categories} tagDefs={tagDefs} lang={lang} onTagClick={goHomeWithTag} />}
         {page === 'seller'  && selSeller    && <SellerPage  seller={selSeller} tx={tx} onBack={goBack} onView={openItem} />}
-        {page === 'post'    && <PostPage    lang={lang} tx={tx} onViewBrowse={() => nav('home')} categories={categories} ips={ips} tagDefs={tagDefs} />}
+        {page === 'post'    && <PostPage    lang={lang} tx={tx} onViewBrowse={() => { setHomeRefreshSignal(s => s + 1); nav('home'); }} categories={categories} ips={ips} tagDefs={tagDefs} />}
         {page === 'profile' && <ProfilePage lang={lang} tx={tx} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onView={openItem} onGoHome={() => replacePage('home')} />}
         {page === 'archive' && <ArchivePage tx={tx} onView={openItem} />}
         {page === 'auth'    && <AuthPage    lang={lang} tx={tx} setPage={nav} />}
@@ -460,13 +580,11 @@ function App() {
         {page === 'versions' && <VersionHistoryPage lang={lang} onBack={() => replacePage('home')} />}
         </Suspense>
       </div>
-      {/* Footer - fixed position, show/hide on scroll */}
-      <Footer tx={tx} onNav={onNav} />
       {editItem && <PriceEditModal item={editItem} tx={tx} onClose={() => setEditItem(null)} onSaved={handleItemSaved} />}
       {delistItem && <DelistModal item={delistItem} tx={tx} onClose={() => setDelistItem(null)} onDelisted={handleItemDelisted} />}
       {descEditItem && <DescEditModal item={descEditItem} tx={tx} onClose={() => setDescEditItem(null)} onSaved={handleItemSaved} />}
       {/* Floating IM button */}
-      <ChatFAB tx={tx} />
+      <ChatFAB tx={tx} onNav={nav} page={page} />
     </div>
   );
 }
