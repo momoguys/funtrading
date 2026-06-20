@@ -221,6 +221,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   const previewUrls = useRef([]);
   const [f, setF] = useState({
     cat: null,       // category slug (required, to leaf/二级)
+    catCustom: '',   // custom category name when cat === '__other__'
     ip: null,        // IP slug (required)
     ipCustom: '',    // custom IP name when ip === '__other__'
     character: null, // character slug (optional)
@@ -395,7 +396,8 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   };
 
   const ipValid = f.ip === '__other__' ? (f.ipCustom.trim() !== '') : (f.ip !== null);
-  const canNext = [f.cat !== null && ipValid, imgs.length > 0, f.title.trim() !== '' && products.length > 0 && products[0].price.trim() !== '', f.city.trim() !== '', true];
+  const catValid = f.cat === '__other__' ? (f.catCustom.trim() !== '') : (f.cat !== null);
+  const canNext = [catValid && ipValid, imgs.length > 0, f.title.trim() !== '' && products.length > 0 && products[0].price.trim() !== '', true, true];
 
   const fmtPrice = (priceVal) => {
     if (!priceVal && priceVal !== '0') return '-';
@@ -490,12 +492,19 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
         if (!vp.valid) { fe[`var${i}`] = vp.error; }
       }
     }
-    if (!f.city.trim()) fe.city = lang === 'zh' ? '請選擇城市' : lang === 'vi' ? 'Vui lòng chọn thành phố' : 'Please select a city';
     if (Object.keys(fe).length > 0) { setFieldErrors(fe); return; }
 
     try {
       setUploading(true);
       setSubmitError('');
+
+      // Default to "other" if not selected
+      const finalCat = f.cat || '__other__';
+      const finalCatSlug = finalCat === '__other__' ? (f.catCustom.trim() || (lang === 'zh' ? '其他' : lang === 'vi' ? 'Khác' : 'Other')) : finalCat;
+      const finalIp = f.ip || '__other__';
+      const finalIpSlug = finalIp === '__other__' ? (f.ipCustom.trim() || (lang === 'zh' ? '其他IP' : lang === 'vi' ? 'IP khác' : 'Other IP')) : finalIp;
+      const finalCity = f.city || 'Other';
+      const finalCityName = finalCity === 'Other' ? (f.cityCustom.trim() || (lang === 'zh' ? '其他城市' : lang === 'vi' ? 'Thành phố khác' : 'Other City')) : finalCity;
 
       // Build selected tag slugs from tagDefs
       const selectedTagSlugs = (tagDefs || [])
@@ -525,8 +534,8 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
 
       const data = await api.createItem({
         type: catDisplayName,
-        categorySlug: f.cat,
-        ipSlug: f.ip === '__other__' ? f.ipCustom.trim() : f.ip,
+        categorySlug: finalCatSlug,
+        ipSlug: finalIpSlug,
         characterSlug: f.character || '',
         officiality: f.officiality,
         series: f.series,
@@ -543,7 +552,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
         quantity: p0.qty || 1,
         gradient: G,
         tagSlugs: selectedTagSlugs,
-        city: f.city === 'Other' ? f.cityCustom.trim() : f.city,
+        city: finalCityName,
         address: f.address,
         payMethod: f.payMethod !== null ? (f.payMethod === 4 ? f.payMethodCustom.trim() : tx.payMethods[f.payMethod]) : null,
         mode: allVariants.length > 1 ? 'batch' : 'single',
@@ -610,7 +619,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
         <div style={{ fontSize: '24px', fontWeight: '800', marginBottom: '8px', background: 'linear-gradient(135deg, #ff0066, #a855f7)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>{tx.submitOk}</div>
         <div style={{ fontSize: '14px', color: 'var(--t3)', lineHeight: 1.7, marginBottom: '28px' }}>{tx.submitSub}</div>
         <div style={{ display: 'flex', gap: '10px' }}>
-          <GhostBtn onClick={() => { setOk(false); setStep(0); setImgs([]); setProducts([{ name: '', condKey: 'sealed', price: '', curr: 0, qty: 1, desc: '' }]); setF({ cat: null, ip: null, ipCustom: '', character: null, officiality: 'official', series: '', title: '', desc: '', tags: [], tagIn: '', condKey: 'sealed', price: '', curr: 0, ship: 0, qty: 1, city: '', cityCustom: '', address: '', payMethod: null, payMethodCustom: '' }); }} style={{ flex: 1 }}>{tx.postAgain}</GhostBtn>
+          <GhostBtn onClick={() => { setOk(false); setStep(0); setImgs([]); setProducts([{ name: '', condKey: 'sealed', price: '', curr: 0, qty: 1, desc: '' }]); setF({ cat: null, catCustom: '', ip: null, ipCustom: '', character: null, officiality: 'official', series: '', title: '', desc: '', tags: [], tagIn: '', condKey: 'sealed', price: '', curr: 0, ship: 0, qty: 1, city: '', cityCustom: '', address: '', payMethod: null, payMethodCustom: '' }); }} style={{ flex: 1 }}>{tx.postAgain}</GhostBtn>
           <PinkBtn onClick={() => { if (onViewBrowse) onViewBrowse(); }} style={{ flex: 1 }}>{tx.viewPost}</PinkBtn>
         </div>
       </div>
@@ -728,6 +737,31 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                     </button>
                   );
                 })}
+                {/* Other category button */}
+                {(() => {
+                  const sel = f.cat === '__other__';
+                  return (
+                    <button
+                      key="__other__"
+                      type="button"
+                      onMouseDown={(e) => { e.preventDefault(); sv('cat', sel ? null : '__other__'); }}
+                      onMouseEnter={(e) => { if (!sel) { e.currentTarget.style.borderColor = 'rgba(255,0,144,0.35)'; e.currentTarget.style.transform = 'translateY(-2px)'; } }}
+                      onMouseLeave={(e) => { if (!sel) { e.currentTarget.style.borderColor = 'var(--bd)'; e.currentTarget.style.transform = 'translateY(0)'; } }}
+                      style={{
+                        padding: '13px 5px',
+                        background: sel ? 'linear-gradient(135deg,rgba(99,102,241,0.4),rgba(165,180,252,0.4))' : 'var(--s2)',
+                        border: `2px solid ${sel ? 'var(--pink)' : 'var(--bd)'}`,
+                        borderRadius: '12px', cursor: 'pointer',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '7px',
+                        transition: 'all 0.18s',
+                        boxShadow: sel ? '0 0 14px rgba(255,0,144,0.25)' : 'none',
+                        position: 'relative',
+                      }}>
+                      <span style={{ fontSize: '20px' }}>📦</span>
+                      <span style={{ fontSize: '10.5px', fontWeight: '700', color: sel ? '#fff' : 'var(--t2)', textAlign: 'center', lineHeight: 1.3, fontStyle: 'italic' }}>{lang === 'zh' ? '其他' : lang === 'vi' ? 'Khác' : 'Other'}</span>
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Secondary (二级) refinement - shown when a parent has children */}
@@ -770,6 +804,24 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                       );
                     })}
                   </div>
+                </div>
+              )}
+
+              {/* Custom category name input when Other selected */}
+              {f.cat === '__other__' && (
+                <div style={{ marginBottom: '14px' }}>
+                  <input
+                    value={f.catCustom}
+                    onChange={(e) => sv('catCustom', e.target.value)}
+                    placeholder={lang === 'zh' ? '輸入自訂分類名稱...' : lang === 'vi' ? 'Nhập tên danh mục...' : 'Enter custom category name...'}
+                    maxLength={40}
+                    style={{
+                      width: '100%', padding: '10px 13px', background: 'var(--s2)',
+                      border: '1px solid var(--bd)', borderRadius: '10px',
+                      fontSize: '13px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit',
+                      boxSizing: 'border-box',
+                    }}
+                  />
                 </div>
               )}
 
@@ -935,6 +987,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                     { key: 'official', label: lang === 'zh' ? '官方' : lang === 'vi' ? 'Official' : 'Official' },
                     { key: 'fanmade', label: lang === 'zh' ? '同人' : lang === 'vi' ? 'Fanmade' : 'Fanmade' },
                     { key: 'handmade', label: lang === 'zh' ? '手作' : lang === 'vi' ? 'Handmade' : 'Handmade' },
+                    { key: 'other', label: lang === 'zh' ? '其他' : lang === 'vi' ? 'Khác' : 'Other', italic: true },
                   ].map((o) => (
                     <button key={o.key} onClick={() => sv('officiality', o.key)}
                       onMouseEnter={(e) => { if (f.officiality !== o.key) { e.currentTarget.style.borderColor = 'rgba(255,0,144,0.35)'; e.currentTarget.style.color = 'var(--t1)'; } }}
@@ -943,7 +996,8 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                         flex: 1, padding: '9px 0', background: f.officiality === o.key ? 'rgba(255,0,144,0.12)' : 'var(--s2)',
                         border: `1.5px solid ${f.officiality === o.key ? 'var(--pink)' : 'var(--bd)'}`, borderRadius: '10px',
                         fontSize: '12.5px', fontWeight: f.officiality === o.key ? '700' : '500',
-                        color: f.officiality === o.key ? 'var(--pink)' : 'var(--t2)', cursor: 'pointer', transition: 'all 0.15s', textAlign: 'center'
+                        color: f.officiality === o.key ? 'var(--pink)' : 'var(--t2)', cursor: 'pointer', transition: 'all 0.15s', textAlign: 'center',
+                        fontStyle: o.italic ? 'italic' : 'normal',
                       }}>{o.label}</button>
                   ))}
                 </div>
@@ -1204,14 +1258,18 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
               <div style={{ marginBottom: '16px', padding: '16px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '12px' }}>
                 <label style={{ display: 'block', fontSize: '11px', fontWeight: '700', color: 'var(--t2)', marginBottom: '8px', letterSpacing: '0.04em', textTransform: 'uppercase' }}>{tx.shipL}</label>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  {tx.ship.map((v, i) => (
-                    <button key={i} onClick={() => sv('ship', i)} style={{
-                      padding: '8px 14px', background: f.ship === i ? 'rgba(255,0,144,0.12)' : 'var(--s1)',
-                      border: `1.5px solid ${f.ship === i ? 'var(--pink)' : 'var(--bd)'}`, borderRadius: '10px',
-                      fontSize: '12px', fontWeight: f.ship === i ? '700' : '500',
-                      color: f.ship === i ? 'var(--pink)' : 'var(--t2)', cursor: 'pointer', transition: 'all 0.15s', textAlign: 'center'
-                    }}>{v}</button>
-                  ))}
+                  {tx.ship.map((v, i) => {
+                    const isOther = i === tx.ship.length - 1;
+                    return (
+                      <button key={i} onClick={() => sv('ship', i)} style={{
+                        padding: '8px 14px', background: f.ship === i ? 'rgba(255,0,144,0.12)' : 'var(--s1)',
+                        border: `1.5px solid ${f.ship === i ? 'var(--pink)' : 'var(--bd)'}`, borderRadius: '10px',
+                        fontSize: '12px', fontWeight: f.ship === i ? '700' : '500',
+                        color: f.ship === i ? 'var(--pink)' : 'var(--t2)', cursor: 'pointer', transition: 'all 0.15s', textAlign: 'center',
+                        fontStyle: isOther ? 'italic' : 'normal',
+                      }}>{v}</button>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -3,7 +3,7 @@ import { api } from '../utils/api';
 // (EMAP removed - using fallback emoji)
 import { CondBadge, TrustBadge, PinkBtn, GhostBtn, SafetyModal } from './SharedUI';
 import { useAuth } from '../utils/AuthContext';
-import { OFFICIALITY_STYLE } from '../i18n';
+import { OFFICIALITY_STYLE, getDefaultAvatar } from '../i18n';
 import { useMedia } from '../utils/useMedia';
 
 // Generate up to 6 images for display
@@ -66,6 +66,7 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
   const [priceHistory, setPriceHistory] = useState([]);
   const [editHistory, setEditHistory] = useState([]);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [selectedHistory, setSelectedHistory] = useState(null); // 选中的历史记录用于显示详情弹窗
   const [groupItems, setGroupItems] = useState([]);
   // Local override for the main item when edited inline (item is a prop, can't mutate directly)
   const [mainItemLocal, setMainItemLocal] = useState(null);
@@ -807,6 +808,10 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                         <button
                           key={i}
                           onClick={() => onTagClick(slug)}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.22)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.45)'; e.currentTarget.style.color = '#ff40b0'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.1)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.22)'; e.currentTarget.style.color = 'var(--pink)'; }}
+                          onMouseDown={(e) => { e.currentTarget.style.transform = 'scale(0.95)'; }}
+                          onMouseUp={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
                           style={{
                             fontSize: '13px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)',
                             padding: '5px 12px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.22)',
@@ -1023,7 +1028,16 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }} onClick={() => onViewSeller && onViewSeller(seller)}>
                   <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: seller.c || seller.color || '#333', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '13px', fontWeight: '800', position: 'relative', overflow: 'hidden' }}>
                     {seller.avatar ? (
-                      <img src={seller.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img 
+                        src={seller.avatar} 
+                        alt="" 
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                        loading="lazy"
+                        onError={(e) => { 
+                          e.target.src = getDefaultAvatar(seller.id); 
+                          e.target.onerror = null; 
+                        }}
+                      />
                     ) : (
                       seller.i || seller.initials || seller.name?.charAt(0) || '?'
                     )}
@@ -1053,7 +1067,25 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                 <div style={{ padding: '16px 0', borderBottom: '1px solid var(--bd)' }}>
                   <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--t2)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '10px' }}>{tx.editHistory || (lang === 'zh' ? '歷史記錄' : 'History')}</div>
                   {visibleHistory.map((h, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 0', borderBottom: i < visibleHistory.length - 1 ? '1px solid var(--bd)' : 'none', fontSize: '12px', flexWrap: 'wrap', gap: '4px' }}>
+                    <div 
+                      key={i} 
+                      onClick={() => setSelectedHistory(h)}
+                      style={{ 
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between', 
+                        padding: '6px 8px', 
+                        borderBottom: i < visibleHistory.length - 1 ? '1px solid var(--bd)' : 'none', 
+                        fontSize: '12px', 
+                        flexWrap: 'wrap', 
+                        gap: '4px',
+                        borderRadius: '6px',
+                        cursor: 'pointer',
+                        transition: 'background 0.15s',
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                    >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '9px', fontWeight: '700', color: h.type === 'price' ? 'var(--pink)' : '#60a5fa', background: h.type === 'price' ? 'rgba(255,0,144,0.1)' : 'rgba(59,130,246,0.1)', padding: '2px 6px', borderRadius: '4px', textTransform: 'uppercase' }}>{h.field}</span>
                         {h.field === 'price' ? (
@@ -1064,9 +1096,9 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                           </>
                         ) : (
                           <>
-                            <span style={{ color: 'var(--t3)', fontSize: '11px' }}>{h.oldVal || '—'}</span>
+                            <span style={{ color: 'var(--t3)', fontSize: '11px', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={h.oldVal}>{h.oldVal || '—'}</span>
                             <span style={{ color: 'var(--t3)', fontSize: '10px' }}>→</span>
-                            <span style={{ color: 'var(--t1)', fontWeight: '600' }}>{h.newVal || '—'}</span>
+                            <span style={{ color: 'var(--t1)', fontWeight: '600', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={h.newVal}>{h.newVal || '—'}</span>
                           </>
                         )}
                         {h.itemTitle && (
@@ -1548,7 +1580,16 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px', cursor: 'pointer' }} onClick={() => onViewSeller(seller)}>
                 <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: seller.c || seller.color || '#333', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '13px', fontWeight: '800', position: 'relative', overflow: 'hidden' }}>
                   {seller.avatar ? (
-                    <img src={seller.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img 
+                      src={seller.avatar} 
+                      alt="" 
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
+                      loading="lazy"
+                      onError={(e) => { 
+                        e.target.src = getDefaultAvatar(seller.id); 
+                        e.target.onerror = null; 
+                      }}
+                    />
                   ) : (
                     seller.i || seller.initials || seller.name?.charAt(0) || '?'
                   )}
@@ -1697,6 +1738,179 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
             </div>
           </div>
         )}
+
+      {/* History Detail Modal */}
+      {selectedHistory && (
+        <div 
+          style={{ 
+            position: 'fixed', 
+            top: 0, 
+            left: 0, 
+            right: 0, 
+            bottom: 0, 
+            background: 'rgba(0,0,0,0.6)', 
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'center', 
+            zIndex: 1000,
+            padding: '20px',
+          }}
+          onClick={() => setSelectedHistory(null)}
+        >
+          <div 
+            style={{ 
+              background: 'var(--s1)', 
+              border: '1px solid var(--bd)', 
+              borderRadius: '16px', 
+              width: '100%', 
+              maxWidth: '420px',
+              maxHeight: '80vh',
+              overflow: 'auto',
+              animation: 'fadeIn 0.2s ease',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div style={{ padding: '16px 18px', borderBottom: '1px solid var(--bd)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--t2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                {tx.editHistory || '修改记录详情'}
+              </div>
+              <button 
+                onClick={() => setSelectedHistory(null)}
+                style={{ 
+                  width: '28px', 
+                  height: '28px', 
+                  borderRadius: '50%', 
+                  background: 'var(--s2)', 
+                  border: 'none', 
+                  color: 'var(--t2)', 
+                  fontSize: '14px', 
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.15s',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.12)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--s2)'; }}
+              >
+                ×
+              </button>
+            </div>
+
+            {/* Content */}
+            <div style={{ padding: '18px' }}>
+              {/* Type Badge */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
+                <span 
+                  style={{ 
+                    fontSize: '10px', 
+                    fontWeight: '700', 
+                    color: selectedHistory.type === 'price' ? 'var(--pink)' : '#60a5fa', 
+                    background: selectedHistory.type === 'price' ? 'rgba(255,0,144,0.1)' : 'rgba(59,130,246,0.1)', 
+                    padding: '3px 10px', 
+                    borderRadius: '99px', 
+                    textTransform: 'uppercase' 
+                  }}
+                >
+                  {selectedHistory.field}
+                </span>
+                {selectedHistory.itemTitle && (
+                  <span style={{ fontSize: '11px', color: 'var(--t3)', fontStyle: 'italic' }}>
+                    {selectedHistory.itemTitle}
+                  </span>
+                )}
+              </div>
+
+              {/* Change Details */}
+              <div style={{ background: 'var(--s2)', borderRadius: '12px', padding: '16px', marginBottom: '16px' }}>
+                <div style={{ fontSize: '10px', fontWeight: '700', color: 'var(--t3)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '12px' }}>
+                  {lang === 'zh' ? '修改內容' : lang === 'vi' ? 'Nội dung thay đổi' : 'Change Details'}
+                </div>
+                
+                {/* Old Value */}
+                <div style={{ marginBottom: '12px' }}>
+                  <div style={{ fontSize: '10px', color: 'var(--t3)', marginBottom: '4px' }}>
+                    {lang === 'zh' ? '修改前' : lang === 'vi' ? 'Trước khi sửa' : 'Before'}
+                  </div>
+                  <div 
+                    style={{ 
+                      fontSize: '14px', 
+                      color: 'var(--t3)', 
+                      textDecoration: 'line-through',
+                      wordBreak: 'break-word',
+                      minHeight: '24px',
+                      padding: '8px 12px',
+                      background: 'rgba(0,0,0,0.2)',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    {selectedHistory.oldVal || (lang === 'zh' ? '(空)' : lang === 'vi' ? '(trống)' : '(empty)')}
+                  </div>
+                </div>
+
+                {/* Arrow */}
+                <div style={{ textAlign: 'center', marginBottom: '12px' }}>
+                  <span style={{ fontSize: '16px', color: 'var(--t3)' }}>↓</span>
+                </div>
+
+                {/* New Value */}
+                <div>
+                  <div style={{ fontSize: '10px', color: 'var(--t3)', marginBottom: '4px' }}>
+                    {lang === 'zh' ? '修改後' : lang === 'vi' ? 'Sau khi sửa' : 'After'}
+                  </div>
+                  <div 
+                    style={{ 
+                      fontSize: '14px', 
+                      color: selectedHistory.type === 'price' ? 'var(--pink)' : 'var(--t1)', 
+                      fontWeight: selectedHistory.type === 'price' ? '700' : '600',
+                      wordBreak: 'break-word',
+                      minHeight: '24px',
+                      padding: '8px 12px',
+                      background: selectedHistory.type === 'price' ? 'rgba(255,0,144,0.08)' : 'rgba(59,130,246,0.08)',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    {selectedHistory.newVal || (lang === 'zh' ? '(空)' : lang === 'vi' ? '(trống)' : '(empty)')}
+                  </div>
+                </div>
+              </div>
+
+              {/* Timestamp */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--t3)', fontSize: '11px' }}>
+                <span>📅</span>
+                <span>{new Date(selectedHistory.time).toLocaleDateString()}</span>
+                <span>·</span>
+                <span>{new Date(selectedHistory.time).toLocaleTimeString()}</span>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div style={{ padding: '12px 18px', borderTop: '1px solid var(--bd)' }}>
+              <button 
+                onClick={() => setSelectedHistory(null)}
+                style={{ 
+                  width: '100%', 
+                  padding: '10px 0', 
+                  background: 'var(--pink)', 
+                  border: 'none', 
+                  borderRadius: '10px', 
+                  color: '#fff', 
+                  fontSize: '12px', 
+                  fontWeight: '700', 
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  transition: 'all 0.15s',
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = '#e00080'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--pink)'; }}
+              >
+                {lang === 'zh' ? '關閉' : lang === 'vi' ? 'Đóng' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {modal && <SafetyModal item={{ ...item, s: seller }} tx={tx} onClose={() => setModal(false)} />}
       </div>

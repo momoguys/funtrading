@@ -1076,7 +1076,7 @@ app.put('/api/items/:id', authMiddleware, (req, res) => {
         'INSERT INTO price_history (item_id, old_price, old_price_value, new_price, new_price_value, changed_at) VALUES (?, ?, ?, ?, ?, ?)',
         [req.params.id, item.price, item.price_value, newPrice, newPriceValue, now]
       );
-      trackChange('price', item.price, newPrice);
+      // Removed: trackChange('price', item.price, newPrice); - Avoid duplicate price change record
     }
 
     const descChanged = desc !== undefined && desc !== item.description;

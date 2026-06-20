@@ -273,7 +273,7 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
           </div>
         )}
 
-        {page !== 'home' && (
+        {page !== 'home' && page !== 'auth' && page !== 'post' && (
           <button onClick={() => window.location.reload()}
             title={tx?.refresh || 'Refresh'}
             style={{

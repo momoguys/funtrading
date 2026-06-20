@@ -177,6 +177,26 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
     return raw;
   })();
 
+  // Resolve tags from tagSlugs + tagDefs
+  const resolvedTags = useMemo(() => {
+    const slugs = item.tagSlugs || [];
+    const freeTags = item.tags || [];
+    const tagMap = new Map((tagDefs || []).map(t => [t.slug, t]));
+    const names = slugs.map(s => {
+      const td = tagMap.get(s);
+      if (td) {
+        if (lang === 'zh') return td.nameZh || td.nameEn;
+        if (lang === 'vi') return td.nameVi || td.nameEn;
+        return td.nameEn;
+      }
+      return s;
+    });
+    if (names.length === 0) {
+      return freeTags.map((t, i) => ({ name: t, slug: '', free: true }));
+    }
+    return names.map((n, i) => ({ name: n, slug: slugs[i] || '', free: false }));
+  }, [item.tagSlugs, item.tags, tagDefs, lang]);
+
   return (
     <>
       <div className="mc" onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)} style={{
@@ -210,7 +230,17 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
                 {displayImages.map((img, i) => (
                   <div key={i} style={{ overflow: 'hidden', background: 'var(--s2)' }}>
                     {img ? (
-                      <img src={img} alt="" loading="lazy" draggable="false" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', userSelect: 'none', WebkitUserSelect: 'none' }} />
+                      <img 
+                        src={img} 
+                        alt="" 
+                        loading="lazy" 
+                        draggable="false"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', userSelect: 'none', WebkitUserSelect: 'none' }}
+                        onError={(e) => { 
+                          e.target.style.display = 'none'; 
+                          e.target.parentElement.style.background = 'var(--s2)'; 
+                        }}
+                      />
                     ) : (
                       <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '24px', opacity: 0.15 }}>📦</div>
                     )}
@@ -220,7 +250,17 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
             ) : (
               <>
                 {item.images && item.images.length > 0 ? (
-                  <img src={item.images[0]} alt="" loading="lazy" draggable="false" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', userSelect: 'none', WebkitUserSelect: 'none' }} />
+                  <img 
+                    src={item.images[0]} 
+                    alt="" 
+                    loading="lazy" 
+                    draggable="false"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', userSelect: 'none', WebkitUserSelect: 'none' }}
+                    onError={(e) => { 
+                      e.target.style.display = 'none'; 
+                      e.target.parentElement.parentElement.style.background = `linear-gradient(145deg, ${g[0]}, ${g[1]})`; 
+                    }}
+                  />
                 ) : (
                   <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '56px', opacity: 0.15, userSelect: 'none' }}>
                     📦
@@ -347,15 +387,95 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
             </div>
           </div>
 
-          {/* City badge - always show, fallback to Earth */}
+          {/* Tags - single row with overflow handling (always reserve height for consistency) */}
+          <div style={{ 
+            height: '24px', // 固定高度占位
+            marginBottom: '8px',
+            display: 'flex', 
+            flexWrap: 'nowrap', 
+            alignItems: 'center',
+            gap: '4px', 
+            overflowX: 'auto',
+            overflowY: 'hidden',
+            paddingBottom: '2px',
+            scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+          }}>
+            {resolvedTags.length > 0 ? resolvedTags.slice(0, 6).map((t, i) => {
+              const clickable = !!onTagClick && !!t.slug;
+              const TagEl = clickable ? 'button' : 'span';
+              return (
+                <TagEl
+                  key={i}
+                  onClick={clickable ? (e) => { e.stopPropagation(); onTagClick(t.slug); } : undefined}
+                  {...(clickable ? tactile : {})}
+                  onMouseEnter={clickable ? (e) => {
+                    e.currentTarget.style.background = 'rgba(255,0,144,0.22)';
+                    e.currentTarget.style.borderColor = 'rgba(255,0,144,0.45)';
+                    e.currentTarget.style.color = '#ff40b0';
+                  } : undefined}
+                  onMouseLeave={clickable ? (e) => {
+                    e.currentTarget.style.background = 'rgba(255,0,144,0.1)';
+                    e.currentTarget.style.borderColor = 'rgba(255,0,144,0.22)';
+                    e.currentTarget.style.color = 'var(--pink)';
+                  } : undefined}
+                  onMouseDown={clickable ? (e) => { e.currentTarget.style.transform = 'scale(0.95)'; } : undefined}
+                  onMouseUp={clickable ? (e) => { e.currentTarget.style.transform = 'scale(1)'; } : undefined}
+                  style={{
+                    fontSize: '10.5px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)',
+                    padding: '2px 8px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.22)',
+                    cursor: clickable ? 'pointer' : 'default',
+                    transition: 'all 0.15s', fontFamily: 'inherit', lineHeight: '1.4',
+                    flexShrink: 0,
+                  }}
+                >{t.name.startsWith('#') ? t.name : `#${t.name}`}</TagEl>
+              );
+            }) : (
+              <span style={{ fontSize: '10px', color: 'transparent' }}>·</span>
+            )}
+          </div>
+
+          {/* Location/City badge - clickable with interactive feedback */}
           <div className="hide-mobile" style={{ marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <span style={{
-              fontSize: '10px', fontWeight: '600', color: '#67e8f9',
-              background: 'rgba(6,182,212,0.1)', border: '1px solid rgba(6,182,212,0.18)',
-              padding: '2px 8px', borderRadius: '99px',
-              display: 'inline-flex', alignItems: 'center', gap: '3px',
-              filter: isInactive ? 'grayscale(0.6)' : 'none', opacity: isInactive ? 0.6 : 1,
-            }}>{item.city ? <><Icon name="pin" size={12} /> {tx.cities?.[item.city] || item.city}</> : <><Icon name="pin" size={12} /> Earth</>}</span>
+            <button
+              onClick={(e) => { 
+                e.stopPropagation();
+                if (onLocationClick && item.city) {
+                  onLocationClick(item.city);
+                }
+              }}
+              {...tactile}
+              onMouseEnter={(e) => {
+                if (item.city) {
+                  e.currentTarget.style.background = 'rgba(6,182,212,0.22)';
+                  e.currentTarget.style.borderColor = 'rgba(6,182,212,0.45)';
+                  e.currentTarget.style.color = '#22d3ee';
+                }
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = 'rgba(6,182,212,0.1)';
+                e.currentTarget.style.borderColor = 'rgba(6,182,212,0.18)';
+                e.currentTarget.style.color = '#67e8f9';
+                e.currentTarget.style.transform = '';
+              }}
+              onMouseDown={(e) => { if (item.city) e.currentTarget.style.transform = 'scale(0.95)'; }}
+              onMouseUp={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+              style={{
+                fontSize: '10px', fontWeight: '600', color: '#67e8f9',
+                background: 'rgba(6,182,212,0.1)', border: '1px solid rgba(6,182,212,0.18)',
+                padding: '2px 8px', borderRadius: '99px',
+                display: 'inline-flex', alignItems: 'center', gap: '3px',
+                filter: isInactive ? 'grayscale(0.6)' : 'none', 
+                opacity: isInactive ? 0.6 : 1,
+                cursor: item.city ? 'pointer' : 'default',
+                transition: 'all 0.15s',
+                fontFamily: 'inherit',
+                borderStyle: 'solid',
+              }}
+            >
+              <Icon name="pin" size={12} /> 
+              {item.city ? (tx.cities?.[item.city] || item.city) : 'Earth'}
+            </button>
           </div>
 
           {/* Badges: IP·Character + condition + officiality */}
@@ -375,7 +495,20 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
               background: seller.c || seller.color || '#333', flexShrink: 0, cursor: 'pointer',
               border: '2px solid rgba(255,255,255,0.06)', overflow: 'hidden',
             }}>
-              <img src={getDefaultAvatar(seller.id)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {seller.avatar ? (
+                <img 
+                  src={seller.avatar} 
+                  alt="" 
+                  loading="lazy" 
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  onError={(e) => { 
+                    e.target.src = getDefaultAvatar(seller.id); 
+                    e.target.onerror = null; 
+                  }}
+                />
+              ) : (
+                <img src={getDefaultAvatar(seller.id)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              )}
             </div>
             <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => onViewSeller(seller)}>
               <div style={{ fontSize: '11.5px', fontWeight: '600', color: 'var(--t2)', display: 'flex', alignItems: 'center', gap: '5px' }}>
@@ -455,11 +588,19 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
 }
 
 // 用 memo 包裹：仅当 item/favIds/handler 变化时重渲染
-// 自定义比较：避免 onToggleFav 引用变化导致全部重渲染
+// 自定义比较：避免回调函数引用变化导致全部重渲染
 export const MerchCard = memo(MerchCardImpl, (prev, next) => {
   return prev.item === next.item
     && prev.favIds === next.favIds
     && prev.onToggleFav === next.onToggleFav
+    && prev.onView === next.onView
+    && prev.onViewSeller === next.onViewSeller
+    && prev.onEdit === next.onEdit
+    && prev.onDelist === next.onDelist
+    && prev.onLocationClick === next.onLocationClick
     && prev.tx === next.tx
-    && prev.lang === next.lang;
+    && prev.lang === next.lang
+    && prev.tagDefs === next.tagDefs
+    && prev.groupCount === next.groupCount
+    && JSON.stringify(prev.groupImages) === JSON.stringify(next.groupImages);
 });

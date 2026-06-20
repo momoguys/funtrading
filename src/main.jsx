@@ -566,18 +566,18 @@ function App() {
       )}
       <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
         <Suspense fallback={<PageLoader />}>
-        <div style={{ display: page === 'home' ? undefined : 'none', height: '100%' }}>
+        <div className="page-transition" style={{ display: page === 'home' ? undefined : 'none', height: '100%' }}>
           <HomePage lang={lang} setLang={setLang} tx={tx} onView={openItem} onViewSeller={openSeller} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} search={search} onSearch={setSearch} onPost={() => nav('post')} favIds={favIds} onToggleFav={toggleFav} categories={categories} ips={ips} tagDefs={tagDefs} initialTag={homeTagFilter} onTagApplied={() => setHomeTagFilter(null)} onNav={onNav} refreshSignal={homeRefreshSignal} />
         </div>
-        {page === 'item'    && selItem      && <ItemPage    item={selItem} tx={tx} onBack={goBack} onViewSeller={openSeller} onView={openItem} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} favIds={favIds} onToggleFav={toggleFav} ips={ips} categories={categories} tagDefs={tagDefs} lang={lang} onTagClick={goHomeWithTag} />}
-        {page === 'seller'  && selSeller    && <SellerPage  seller={selSeller} tx={tx} onBack={goBack} onView={openItem} />}
-        {page === 'post'    && <PostPage    lang={lang} tx={tx} onViewBrowse={() => { setHomeRefreshSignal(s => s + 1); nav('home'); }} categories={categories} ips={ips} tagDefs={tagDefs} />}
-        {page === 'profile' && <ProfilePage lang={lang} tx={tx} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onView={openItem} onGoHome={() => replacePage('home')} />}
-        {page === 'archive' && <ArchivePage tx={tx} onView={openItem} />}
-        {page === 'auth'    && <AuthPage    lang={lang} tx={tx} setPage={nav} />}
-        {page === 'terms'   && <TermsPage   lang={lang} onBack={() => replacePage('home')} />}
-        {page === 'privacy' && <PrivacyPage lang={lang} onBack={() => replacePage('home')} />}
-        {page === 'versions' && <VersionHistoryPage lang={lang} onBack={() => replacePage('home')} />}
+        {page === 'item'    && selItem      && <div key="item-page" className="page-transition"><ItemPage    item={selItem} tx={tx} onBack={goBack} onViewSeller={openSeller} onView={openItem} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onDescEdit={handleDescEditItem} favIds={favIds} onToggleFav={toggleFav} ips={ips} categories={categories} tagDefs={tagDefs} lang={lang} onTagClick={goHomeWithTag} /></div>}
+        {page === 'seller'  && selSeller    && <div key="seller-page" className="page-transition"><SellerPage  seller={selSeller} tx={tx} onBack={goBack} onView={openItem} /></div>}
+        {page === 'post'    && <div key="post-page" className="page-transition"><PostPage    lang={lang} tx={tx} onViewBrowse={() => { setHomeRefreshSignal(s => s + 1); nav('home'); }} categories={categories} ips={ips} tagDefs={tagDefs} /></div>}
+        {page === 'profile' && <div key="profile-page" className="page-transition"><ProfilePage lang={lang} tx={tx} onEditItem={handleEditItem} onDelistItem={handleDelistItem} onView={openItem} onGoHome={() => replacePage('home')} /></div>}
+        {page === 'archive' && <div key="archive-page" className="page-transition"><ArchivePage tx={tx} onView={openItem} /></div>}
+        {page === 'auth'    && <div key="auth-page" className="page-transition"><AuthPage    lang={lang} tx={tx} setPage={nav} /></div>}
+        {page === 'terms'   && <div key="terms-page" className="page-transition"><TermsPage   lang={lang} onBack={() => replacePage('home')} /></div>}
+        {page === 'privacy' && <div key="privacy-page" className="page-transition"><PrivacyPage lang={lang} onBack={() => replacePage('home')} /></div>}
+        {page === 'versions' && <div key="versions-page" className="page-transition"><VersionHistoryPage lang={lang} onBack={() => replacePage('home')} /></div>}
         </Suspense>
       </div>
       {editItem && <PriceEditModal item={editItem} tx={tx} onClose={() => setEditItem(null)} onSaved={handleItemSaved} />}

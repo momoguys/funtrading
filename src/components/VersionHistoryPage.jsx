@@ -4,6 +4,42 @@ import R from '../i18n';
 /* ── Version history data ── */
 const VERSIONS = [
   {
+    ver: 'V1.0.4',
+    date: { vi: '21 tháng 6, 2026', zh: '2026年6月21日', en: 'June 21, 2026' },
+    changes: {
+      vi: [
+        { type: 'fix', text: 'Sửa lỗi seller info – avatar không tải được, xử lý lỗi mạng và fallback mặc định' },
+        { type: 'fix', text: 'Sửa lỗi thẻ tag trùng lặp trong history – mỗi lần sửa giá chỉ tạo 1 record duy nhất' },
+        { type: 'fix', text: 'Sửa lỗi cuộn trang không mượt, re-render thừa, thẻ IP biến mất' },
+        { type: 'fix', text: 'Cập nhật memo comparison cho MerchCard để giảm re-render không cần thiết' },
+        { type: 'fix', text: 'Sửa lỗi server SSL/HTTP gây lỗi tải tài nguyên, khởi động lại dịch vụ' },
+        { type: 'feature', text: 'Thêm dialog chi tiết lịch sử (popup xem chi tiết sửa đổi mỗi record)' },
+        { type: 'feature', text: 'Thẻ tag trong thẻ card: layout 1 hàng, placeholder cố định để đồng bộ chiều cao' },
+        { type: 'feature', text: 'Click được city badge với hover feedback và cursor pointer' },
+      ],
+      zh: [
+        { type: 'fix', text: '修復 seller info 头像加载失败，处理网络错误并自动显示默认头像' },
+        { type: 'fix', text: '修復修改记录重复问题 — 每次改价仅产生 1 条历史记录' },
+        { type: 'fix', text: '修復首页滚动卡顿、多余 re-render、IP 标签消失问题' },
+        { type: 'fix', text: '更新 MerchCard 的 memo 比较逻辑，减少不必要的重渲染' },
+        { type: 'fix', text: '修復服务器 SSL/HTTP 配置导致资源加载失败，重启服务' },
+        { type: 'feature', text: '新增历史记录详情弹窗（点击任意记录查看完整修改信息）' },
+        { type: 'feature', text: '卡片 tag 区：单行布局，固定高度占位，确保卡片尺寸一致' },
+        { type: 'feature', text: '城市 badge 可点击，带悬停反馈和光标提示' },
+      ],
+      en: [
+        { type: 'fix', text: 'Fixed seller info avatar loading — proper error handling + fallback avatar' },
+        { type: 'fix', text: 'Fixed duplicate history records — one price edit = one record' },
+        { type: 'fix', text: 'Fixed homepage scroll lag, redundant re-renders, missing IP tags' },
+        { type: 'fix', text: 'Updated MerchCard memo comparison logic to reduce unnecessary re-renders' },
+        { type: 'fix', text: 'Fixed server SSL/HTTP config causing asset load errors, restarted service' },
+        { type: 'feature', text: 'Added history detail dialog (click any record to view full edit info)' },
+        { type: 'feature', text: 'Card tag area: single-row layout, fixed-height placeholder for consistent sizing' },
+        { type: 'feature', text: 'City badge is clickable with hover feedback and cursor hint' },
+      ],
+    },
+  },
+  {
     ver: 'V1.0.3',
     date: { vi: '13 tháng 6, 2026', zh: '2026年6月13日', en: 'June 13, 2026' },
     changes: {
@@ -223,7 +259,7 @@ export default function VersionHistoryPage({ lang, onBack }) {
         ))}
 
         <div style={{ marginTop: 40, paddingTop: 20, borderTop: '1px solid var(--bd)', fontSize: 12, color: 'var(--t3)' }}>
-          © 2026 FunOshi V1.0.3
+          © 2026 FunOshi V1.0.4
         </div>
       </div>
     </div>
