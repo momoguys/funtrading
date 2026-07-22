@@ -25,7 +25,9 @@ const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const BCRYPT_ROUNDS = 12;
 const SSL_DIR = path.join(__dirname, '..', 'ssl');
 const SSL_AVAILABLE = fs.existsSync(path.join(SSL_DIR, 'key.pem')) && fs.existsSync(path.join(SSL_DIR, 'cert.pem'));
-const SECURE_COOKIE = !!(IS_PRODUCTION && SSL_AVAILABLE);
+// For self-signed certificates, we don't use secure cookies on HTTP
+// Only use secure cookies if we have a proper domain with valid SSL
+const SECURE_COOKIE = false; // Disabled for IP-based access with self-signed certs
 
 // ── Constants (extracted from magic numbers) ──
 const CSRF_MAX_AGE = 8 * 60 * 60 * 1000; // 8 hours
@@ -50,7 +52,10 @@ function stripHtml(str) {
 }
 function sanitizeText(str, maxLen) {
   if (typeof str !== 'string') return '';
-  return stripHtml(str).slice(0, maxLen || Infinity);
+  let s = str.replace(/<[^>]*>/g, '').trim();
+  s = s.replace(/\n{3,}/g, '\n\n');
+  s = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return s.slice(0, maxLen || Infinity);
 }
 function sanitizeHtml(str) {
   if (typeof str !== 'string') return '';
@@ -78,57 +83,44 @@ function setCsrfCookie(res) {
 function csrfMiddleware(req, res, next) {
   // Only validate mutating methods
   const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
-  
+
   // For safe methods, set CSRF cookie if not present (refresh token)
   if (safeMethods.includes(req.method)) {
     // Only set if user is authenticated (has ft_token cookie)
     if (req.cookies?.ft_token && !req.cookies?.csrf_token) {
-      console.log('[CSRF] Setting CSRF cookie for authenticated user');
       setCsrfCookie(res);
     }
     return next();
   }
-  
+
   // Skip for WebSocket upgrade
   if (req.headers.upgrade) return next();
-  
+
   // Exempt auth entry points (no cookie yet for new users) and logout (safe)
   const exemptPaths = ['/api/auth/register', '/api/auth/login', '/api/admin/login', '/api/auth/logout'];
   if (exemptPaths.includes(req.path)) return next();
-  
+
   // Admin routes use their own admin_token cookie; skip CSRF for all admin endpoints
   if (req.path.startsWith('/api/admin/')) return next();
-  
+
   const cookieToken = req.cookies?.csrf_token;
   const headerToken = req.headers['x-csrf-token'];
-  
-  console.log('[CSRF] Validating request:', {
-    method: req.method,
-    path: req.path,
-    hasCookieToken: !!cookieToken,
-    hasHeaderToken: !!headerToken,
-    tokensMatch: cookieToken === headerToken
-  });
-  
-  // For debugging: temporarily skip validation if cookie token exists
+
   if (!cookieToken) {
-    console.log('[CSRF] Validation FAILED - no cookie token');
     setCsrfCookie(res);
     return res.status(403).json({ error: 'CSRF validation failed. No cookie token.' });
   }
-  
+
   if (!headerToken) {
-    console.log('[CSRF] Validation FAILED - no header token');
     setCsrfCookie(res);
     return res.status(403).json({ error: 'CSRF validation failed. No header token.' });
   }
-  
+
   if (cookieToken !== headerToken) {
-    console.log('[CSRF] Validation FAILED - tokens do not match');
     setCsrfCookie(res);
     return res.status(403).json({ error: 'CSRF validation failed. Tokens do not match.' });
   }
-  
+
   next();
 }
 
@@ -220,13 +212,13 @@ app.use((req, res, next) => {
 // Cookie parser (needed for req.cookies)
 app.use(cookieParser());
 
-// Debug middleware to track cookies
-app.use((req, res, next) => {
-  console.log(`[DEBUG] ${req.method} ${req.path}`);
-  console.log(`[DEBUG] Cookies:`, req.cookies);
-  console.log(`[DEBUG] Headers['x-csrf-token']:`, req.headers['x-csrf-token']);
-  next();
-});
+// Debug middleware to track cookies (only in development)
+if (!IS_PRODUCTION) {
+  app.use((req, res, next) => {
+    console.log(`[DEBUG] ${req.method} ${req.path}`);
+    next();
+  });
+}
 
 // CORS: restrict in production
 const corsOriginsRaw = (process.env.CORS_ORIGINS || '').trim();
@@ -322,6 +314,11 @@ if (fs.existsSync(distDir)) {
     } else {
       res.status(404).send('Admin page not built');
     }
+  });
+  // Language routes: /vi, /zh, /en, /th - serve index.html for SPA routing
+  app.get(['/:lang(vi|zh|en|th)', '/:lang(vi|zh|en|th)/*'], (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(distDir, 'index.html'));
   });
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
@@ -939,6 +936,12 @@ app.post('/api/items', authMiddleware, async (req, res) => {
         const createdItems = [];
         for (let idx = 0; idx < comboItems.length; idx++) {
           const ci = comboItems[idx];
+          const ciQty = ci.quantity || 1;
+          const ciQtyErr = validate.quantity(ciQty);
+          if (ciQtyErr) {
+            db.exec('ROLLBACK');
+            return res.status(400).json({ error: `Item ${idx + 1}: ${ciQtyErr}` });
+          }
           const itemTitle = idx === 0 ? title : (ci.name || `Item ${idx + 1}`);
           const itemPrice = idx === 0 ? price : (ci.price || price);
           const itemPriceValue = idx === 0 ? (priceValue || 0) : (ci.priceValue || 0);
@@ -946,7 +949,7 @@ app.post('/api/items', authMiddleware, async (req, res) => {
           const h = 180 + Math.floor(Math.random() * 120);
           const id = runInsert(
             `INSERT INTO items (seller_id, type, series, character_name, title, description, tags, "condition", price, currency, price_value, delivery, quantity, gradient, height, created_at, last_modified_at, expires_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs, city, address, pay_method, group_id, combo_flag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [req.userId, type, series || '', ci.characterName || character || '', itemTitle, (idx === 0 ? (desc || '') : (ci.desc || '')), JSON.stringify(tags || []), ci.condition || condition || '', itemPrice, itemCurrency, itemPriceValue, delivery || '', ci.quantity || 1, JSON.stringify(gradient || ['#333','#555']), h, now, now, expiry,
+            [req.userId, type, series || '', ci.characterName || character || '', itemTitle, (idx === 0 ? (desc || '') : (ci.desc || '')), JSON.stringify(tags || []), ci.condition || condition || '', itemPrice, itemCurrency, itemPriceValue, delivery || '', ciQty, JSON.stringify(gradient || ['#333','#555']), h, now, now, expiry,
              categorySlug || '', ipSlug || '', characterSlug || '', officiality || 'official', ci.conditionKey || conditionKey || '', JSON.stringify(tagSlugs || []), body.city || '', body.address || '', body.payMethod || '', groupId, 1]
           );
           const pid = `PID${String(id).padStart(6, '0')}`;
@@ -983,6 +986,12 @@ app.post('/api/items', authMiddleware, async (req, res) => {
         const createdItems = [];
         for (const v of toCreate) {
           if (!v || v.price == null) continue;
+          const vQty = v.quantity || 1;
+          const vQtyErr = validate.quantity(vQty);
+          if (vQtyErr) {
+            db.exec('ROLLBACK');
+            return res.status(400).json({ error: vQtyErr });
+          }
           const h = 180 + Math.floor(Math.random() * 120);
           const vTags = v.tags || tags || [];
           const vCond = v.condition || condition || '';
@@ -990,7 +999,6 @@ app.post('/api/items', authMiddleware, async (req, res) => {
           const vPrice = v.price || price || '';
           const vCurrency = v.currency || currency || '₫';
           const vPriceValue = v.priceValue !== undefined ? v.priceValue : (priceValue || 0);
-          const vQty = v.quantity || 1;
           const id = runInsert(
             `INSERT INTO items (seller_id, type, series, character_name, title, description, tags, "condition", price, currency, price_value, delivery, quantity, gradient, height, created_at, last_modified_at, expires_at, category_slug, ip_slug, character_slug, officiality, condition_key, tag_slugs, city, address, pay_method, group_id, combo_flag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [req.userId, type, series || '', v.characterName || character || '', v.name || title, v.desc || desc || '', JSON.stringify(vTags), vCond, vPrice, vCurrency, vPriceValue, delivery || '', vQty, JSON.stringify(gradient || ['#333','#555']), h, now, now, expiry,
@@ -1013,6 +1021,8 @@ app.post('/api/items', authMiddleware, async (req, res) => {
 
     // ── SINGLE item mode ──
     if (!type || !title || !price) return res.status(400).json({ error: 'Missing required fields' });
+    const qtyErr = validate.quantity(quantity);
+    if (qtyErr) return res.status(400).json({ error: qtyErr });
     const today = new Date().toISOString().slice(0, 10);
     const usage = getOrCreateDailyUsage(req.userId);
     if ((usage.post_count || 0) >= 10) {
@@ -1142,6 +1152,8 @@ app.delete('/api/items/:id', authMiddleware, (req, res) => {
   try {
     const item = getOne('SELECT * FROM items WHERE id = ? AND seller_id = ?', [req.params.id, req.userId]);
     if (!item) return res.status(403).json({ error: 'Not your item' });
+    runAndSave('DELETE FROM item_comments WHERE item_id = ?', [req.params.id]);
+    runAndSave('DELETE FROM notifications WHERE related_item_id = ?', [req.params.id]);
     runAndSave('DELETE FROM items WHERE id = ?', [req.params.id]);
     res.json({ success: true });
   } catch (e) {
@@ -1167,6 +1179,8 @@ app.patch('/api/items/:id/status', authMiddleware, (req, res) => {
     const now = new Date().toISOString();
     if (status === 'delisted') {
       runAndSave('UPDATE items SET status = ?, delist_reason = ?, delist_at = ? WHERE id = ?', [status, reason || '', now, req.params.id]);
+      runAndSave('DELETE FROM item_comments WHERE item_id = ?', [req.params.id]);
+      runAndSave('DELETE FROM notifications WHERE related_item_id = ?', [req.params.id]);
     } else {
       runAndSave('UPDATE items SET status = ? WHERE id = ?', [status, req.params.id]);
     }
@@ -1672,7 +1686,8 @@ app.delete('/api/comments/:id', authMiddleware, (req, res) => {
       return res.status(403).json({ error: 'Not authorized' });
     }
 
-    runAndSave('DELETE FROM item_comments WHERE id = ?', [req.params.id]);
+    runAndSave('DELETE FROM item_comments WHERE id = ? OR parent_id = ?', [req.params.id, req.params.id]);
+    runAndSave('DELETE FROM notifications WHERE comment_id = ?', [req.params.id]);
     res.json({ ok: true });
   } catch (e) {
     console.error('Delete comment error:', e.message);
@@ -1795,7 +1810,8 @@ app.get('/api/messages/unread', authMiddleware, (req, res) => {
   }
 });
 
-app.get('/api/users/uid/:uid', authMiddleware, (req, res) => {
+// Get user by UID (public endpoint for seller page routing)
+app.get('/api/users/uid/:uid', (req, res) => {
   try {
     const user = getOne('SELECT id, username, avatar, color FROM users WHERE uid = ?', [req.params.uid]);
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -2097,13 +2113,13 @@ function setupWebSocket(httpServer) {
 
 // Initialize DB and start server(s)
 getDb().then(() => {
-  // ── HTTP server ──
+  // ── HTTP server (primary) ──
   server = http.createServer(app);
   server.listen(PORT, () => {
     console.log(`FunOshi HTTP server on port ${PORT}`);
   });
 
-  // ── HTTPS server (if SSL certs exist) ──
+  // ── HTTPS server (optional, for valid SSL certs only) ──
   if (SSL_AVAILABLE) {
     try {
       const sslOptions = {

@@ -109,7 +109,7 @@ export function GhostBtn({ children, onClick, style }) {
 /* ── StepBar ── */
 export function StepBar({ steps, current }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', marginBottom: '26px' }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', marginBottom: '26px', flexWrap: 'wrap', gap: '8px' }}>
       {steps.map((s, i) => (
         <React.Fragment key={i}>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px', flex: '0 0 auto', minWidth: '52px' }}>
@@ -263,20 +263,20 @@ export function SafetyModal({ item, tx, onClose }) {
                 )}
                 {seller.line && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '8px 11px', background: 'var(--s2)', borderRadius: '9px', border: '1px solid var(--bd)' }}>
-                    <div style={{ width: '26px', height: '26px', borderRadius: '6px', background: '#06c755', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '900', fontSize: '12px', flexShrink: 0 }}>L</div>
-                    <span style={{ fontSize: '13px', fontWeight: '700', color: '#4ade80' }}>{seller.line}</span>
+                    <div style={{ width: '26px', height: '26px', borderRadius: '6px', background: '#000000', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '900', fontSize: '12px', flexShrink: 0 }}>T</div>
+                    <span style={{ fontSize: '13px', fontWeight: '700', color: '#e0e0e0' }}>{seller.line}</span>
                   </div>
                 )}
                 {seller.ig && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '8px 11px', background: 'var(--s2)', borderRadius: '9px', border: '1px solid var(--bd)' }}>
-                    <div style={{ width: '26px', height: '26px', borderRadius: '6px', background: 'linear-gradient(45deg,#f09433,#dc2743,#bc1888)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '900', fontSize: '12px', flexShrink: 0 }}>◈</div>
-                    <span style={{ fontSize: '13px', fontWeight: '700', color: '#e879f9' }}>{seller.ig}</span>
+                    <div style={{ width: '26px', height: '26px', borderRadius: '6px', background: '#0068FF', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '900', fontSize: '12px', flexShrink: 0 }}>Z</div>
+                    <span style={{ fontSize: '13px', fontWeight: '700', color: '#60a5fa' }}>{seller.ig}</span>
                   </div>
                 )}
                 {seller.tg && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '8px 11px', background: 'var(--s2)', borderRadius: '9px', border: '1px solid var(--bd)' }}>
-                    <div style={{ width: '26px', height: '26px', borderRadius: '6px', background: '#229ED9', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '900', fontSize: '12px', flexShrink: 0 }}>✈</div>
-                    <span style={{ fontSize: '13px', fontWeight: '700', color: '#38bdf8' }}>{seller.tg}</span>
+                    <div style={{ width: '26px', height: '26px', borderRadius: '6px', background: '#25D366', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '900', fontSize: '12px', flexShrink: 0 }}>W</div>
+                    <span style={{ fontSize: '13px', fontWeight: '700', color: '#4ade80' }}>{seller.tg}</span>
                   </div>
                 )}
               </div>

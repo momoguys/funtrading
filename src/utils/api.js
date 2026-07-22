@@ -1,5 +1,42 @@
 const API_BASE = '/api';
 
+// Simple in-memory cache for GET requests (short TTL to balance freshness vs. network)
+const _cache = new Map();
+const CACHE_TTL = 15000; // 15 seconds
+
+// Fix Bug-P1-007: 缓存key绑定用户身份，避免跨账号数据污染
+let _currentUserId = null;
+
+function getCache(key) {
+  const entry = _cache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.t > CACHE_TTL) {
+    _cache.delete(key);
+    return null;
+  }
+  return entry.v;
+}
+
+function setCache(key, value) {
+  _cache.set(key, { v: value, t: Date.now() });
+}
+
+// Fix Bug-P1-001: 写操作后按前缀失效相关GET缓存
+function invalidateCache(prefix) {
+  if (!prefix) { _cache.clear(); return; }
+  for (const key of [..._cache.keys()]) {
+    if (key.startsWith(prefix)) _cache.delete(key);
+  }
+}
+
+// Fix Bug-P1-007: 切换用户时清空全部缓存，防止跨账号数据残留
+export function setCacheUser(uid) {
+  if (_currentUserId !== uid) {
+    _cache.clear();
+    _currentUserId = uid;
+  }
+}
+
 // Read CSRF token from cookie (httpOnly: false, readable by JS)
 function getCsrfToken() {
   const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]*)/);
@@ -16,6 +53,12 @@ async function request(path, options = {}, retryCount = 0) {
   const csrfToken = getCsrfToken();
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     headers['x-csrf-token'] = csrfToken;
+  }
+  // Cache GET requests to reduce network calls
+  const cacheKey = method === 'GET' ? path : null;
+  if (cacheKey) {
+    const cached = getCache(cacheKey);
+    if (cached) return cached;
   }
   let res;
   try {
@@ -55,14 +98,15 @@ async function request(path, options = {}, retryCount = 0) {
     }
     throw new Error(data?.error || 'Request failed');
   }
+  if (cacheKey) setCache(cacheKey, data);
   return data;
 }
 
 export const api = {
   // Auth
   register: (body) => request('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
-  login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
-  logout: () => request('/auth/logout', { method: 'POST' }),
+  login: async (body) => { const r = await request('/auth/login', { method: 'POST', body: JSON.stringify(body) }); invalidateCache(); return r; },
+  logout: async () => { const r = await request('/auth/logout', { method: 'POST' }); setCacheUser(null); invalidateCache(); return r; },
   me: () => request('/auth/me'),
 
   // Profile
@@ -87,11 +131,12 @@ export const api = {
   getItem: (id) => request(`/items/${id}`),
   getItemByCode: (code) => request(`/items/by-code/${encodeURIComponent(code)}`),
   getItemGroup: (id) => request(`/items/${id}/group`),
-  createItem: (body) => request('/items', { method: 'POST', body: JSON.stringify(body) }),
-  updateItem: (id, body) => request(`/items/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-  deleteItem: (id) => request(`/items/${id}`, { method: 'DELETE' }),
-  updateItemStatus: (id, status, reason) => request(`/items/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, reason }) }),
-  refreshItem: (id) => request(`/items/${id}/refresh`, { method: 'POST' }),
+  // Fix Bug-P1-001: 写操作成功后失效 /items 与 /users 缓存，保证列表立即刷新
+  createItem: async (body) => { const r = await request('/items', { method: 'POST', body: JSON.stringify(body) }); invalidateCache('/items'); invalidateCache('/users/'); return r; },
+  updateItem: async (id, body) => { const r = await request(`/items/${id}`, { method: 'PUT', body: JSON.stringify(body) }); invalidateCache('/items'); return r; },
+  deleteItem: async (id) => { const r = await request(`/items/${id}`, { method: 'DELETE' }); invalidateCache('/items'); invalidateCache('/favorites'); return r; },
+  updateItemStatus: async (id, status, reason) => { const r = await request(`/items/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, reason }) }); invalidateCache('/items'); return r; },
+  refreshItem: async (id) => { const r = await request(`/items/${id}/refresh`, { method: 'POST' }); invalidateCache('/items'); return r; },
   getPriceHistory: (id) => request(`/items/${id}/price-history`),
   getEditHistory: (id) => request(`/items/${id}/edit-history`),
   uploadItemImage: (id, file) => {
@@ -111,11 +156,12 @@ export const api = {
   // Seller
   getSeller: (id) => request(`/users/${id}`),
   getSellerItems: (id) => request(`/users/${id}/items`),
+  getUserByUid: (uid) => request(`/users/uid/${encodeURIComponent(uid)}`),
 
   // Favorites
   getFavorites: () => request('/favorites'),
-  addFavorite: (itemId) => request('/favorites', { method: 'POST', body: JSON.stringify({ itemId }) }),
-  removeFavorite: (itemId) => request(`/favorites/${itemId}`, { method: 'DELETE' }),
+  addFavorite: async (itemId) => { const r = await request('/favorites', { method: 'POST', body: JSON.stringify({ itemId }) }); invalidateCache('/favorites'); return r; },
+  removeFavorite: async (itemId) => { const r = await request(`/favorites/${itemId}`, { method: 'DELETE' }); invalidateCache('/favorites'); return r; },
 
   // Data-driven: categories, IPs, tags, cities
   getCategories: () => request('/categories'),

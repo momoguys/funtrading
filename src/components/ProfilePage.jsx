@@ -5,7 +5,7 @@ import { CondBadge, TrustBadge, PinkBtn, FInput } from './SharedUI';
 import Icon from './Icon';
 import { useAuth } from '../utils/AuthContext';
 import { getDefaultAvatar } from '../i18n';
-import { isUsername, isFb, isLine, isIg, isTg, maxLen, validate, required } from '../utils/validate';
+import { isUsername, isFb, isThreads, isZalo, isWhatsapp, maxLen, validate, required } from '../utils/validate';
 
 export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView, onArchive, onGoHome }) {
   const { user, refreshUser } = useAuth();
@@ -60,7 +60,7 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
 
     // Validate social fields (only non-empty ones)
     const socialChecks = [
-      ['fb', isFb], ['line', isLine], ['ig', isIg], ['tg', isTg],
+      ['fb', isFb], ['line', isThreads], ['ig', isZalo], ['tg', isWhatsapp],
     ];
     let anySocial = false;
     for (const [k, fn] of socialChecks) {
@@ -117,9 +117,9 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
 
   const CHS = [
     { k: 'fb', icon: 'f', bg: '#1877f2', ph: tx.fbPh },
-    { k: 'line', icon: 'L', bg: '#06c755', ph: tx.linePh },
-    { k: 'ig', icon: '◈', bg: 'linear-gradient(45deg,#f09433,#dc2743,#bc1888)', ph: tx.igPh },
-    { k: 'tg', icon: '✈', bg: '#229ED9', ph: tx.tgPh },
+    { k: 'line', icon: 'T', bg: '#000000', ph: tx.linePh },
+    { k: 'ig', icon: 'Z', bg: '#0068FF', ph: tx.igPh },
+    { k: 'tg', icon: 'W', bg: '#25D366', ph: tx.tgPh },
   ];
 
   const hasSocial = !!(con.fb.trim() || con.line.trim() || con.ig.trim() || con.tg.trim());
@@ -187,6 +187,11 @@ export default function ProfilePage({ lang, tx, onEditItem, onDelistItem, onView
           <div style={{ fontSize: '12px', color: 'var(--t3)', marginTop: '4px' }}>
             {tx.memberSince} {user.createdAt ? new Date(user.createdAt).toISOString().slice(0, 10) : '-'}
           </div>
+          {user.email && (
+            <div style={{ fontSize: '12px', color: 'var(--t3)', marginTop: '2px', fontFamily: 'monospace' }}>
+              {user.email}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: '20px', flexShrink: 0 }}>
           {[{ v: myItems.length, l: tx.listingsTab }, { v: user.reviewCount || 0, l: tx.reviewsTab }, { v: (user.rating || 0).toFixed(1), l: '⭐' }].map(({ v, l }) => (

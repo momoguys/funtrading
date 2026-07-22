@@ -291,9 +291,19 @@ async function getDb() {
 
   db.run(`CREATE TABLE IF NOT EXISTS canonical_tags (
     slug TEXT PRIMARY KEY,
-    \"group\" TEXT DEFAULT '',
+    "group" TEXT DEFAULT '',
     name_en TEXT DEFAULT '',
     synonyms TEXT DEFAULT '[]'
+  )`);
+
+  // ── Admin accounts table ──
+  db.run(`CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT DEFAULT 'admin',
+    created_at TEXT DEFAULT '',
+    last_login_at TEXT DEFAULT ''
   )`);
 
   // ── Seed categories / ips / tags from JSON files ──
@@ -474,6 +484,21 @@ async function getDb() {
 
     saveDb();
     console.log('Demo data seeded successfully.');
+  }
+
+  // Seed super admin if no admins exist
+  const adminCount = db.exec('SELECT COUNT(*) as count FROM admins');
+  const hasAdmin = adminCount.length > 0 && adminCount[0].values[0][0] > 0;
+  if (!hasAdmin) {
+    const bcrypt = require('bcryptjs');
+    const superAdminHash = bcrypt.hashSync('@ffstudio2026', 12);
+    const now = new Date().toISOString();
+    db.run(
+      'INSERT INTO admins (email, password_hash, role, created_at) VALUES (?,?,?,?)',
+      ['89394547@qq.com', superAdminHash, 'super_admin', now]
+    );
+    saveDb();
+    console.log('Super admin seeded successfully (email: 89394547@qq.com)');
   }
 
   // Ensure all existing users have UID and items have PID

@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { useAuth } from '../utils/AuthContext';
 import { api } from '../utils/api';
 import { PinkBtn, FInput } from './SharedUI';
-import { required, isEmail, isPassword, isUsername, isConfirmPwd, isFb, isLine, isIg, isTg, validate, maxLen } from '../utils/validate';
+import { required, isEmail, isPassword, isUsername, isConfirmPwd, isFb, isThreads, isZalo, isWhatsapp, validate, maxLen } from '../utils/validate';
 
 const CHS = [
   { k: 'fb', icon: 'f', bg: '#1877f2', phL: 'fbPh', vFn: isFb },
-  { k: 'line', icon: 'L', bg: '#06c755', phL: 'linePh', vFn: isLine },
-  { k: 'ig', icon: '◈', bg: 'linear-gradient(45deg,#f09433,#dc2743,#bc1888)', phL: 'igPh', vFn: isIg },
-  { k: 'tg', icon: '✈', bg: '#229ED9', phL: 'tgPh', vFn: isTg },
+  { k: 'line', icon: 'T', bg: '#000000', phL: 'threadsPh', vFn: isThreads },
+  { k: 'ig', icon: 'Z', bg: '#0068FF', phL: 'zaloPh', vFn: isZalo },
+  { k: 'tg', icon: 'W', bg: '#25D366', phL: 'whatsappPh', vFn: isWhatsapp },
 ];
 
 const INIT = { email: '', username: '', password: '', confirmPwd: '', region: 0, rememberMe: false, agree: false, fb: '', line: '', ig: '', tg: '' };

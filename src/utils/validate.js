@@ -26,14 +26,14 @@ const RE_NAME = /^[\p{L}\p{N}\p{P}\p{Z}\p{S}]{1,50}$/u;
 // Facebook: accepts fb.me/..., facebook.com/..., or just the username part
 const RE_FB = /^(https?:\/\/)?(www\.)?(fb\.me|facebook\.com)\/.+|^[a-zA-Z0-9.]+$/;
 
-// LINE: @ prefix + alphanumeric/underscore/dot, or just the ID without @
-const RE_LINE = /^@?[a-zA-Z0-9_.]{3,30}$/;
+// Threads: @username or just username (letters, digits, underscore, dot)
+const RE_THREADS = /^@?[a-zA-Z0-9_.]{1,30}$/;
 
-// Instagram: @username or just username (letters, digits, underscore, dot)
-const RE_IG = /^@?[a-zA-Z0-9_.]{1,30}$/;
+// Zalo: phone number (8-15 digits, with or without +/country code) or zalo.me link
+const RE_ZALO = /^(https?:\/\/)?(www\.)?zalo\.me\/\d+|^\+?\d{8,15}$/;
 
-// Telegram: @username or just username (letters, digits, underscore)
-const RE_TG = /^@?[a-zA-Z0-9_]{5,32}$/;
+// WhatsApp: phone number (8-15 digits, with or without +/country code) or wa.me link
+const RE_WHATSAPP = /^(https?:\/\/)?(www\.)?wa\.me\/\d+|^\+?\d{8,15}$/;
 
 // ── Validation functions ──
 // Each returns: { valid: boolean, error?: string }
@@ -143,21 +143,21 @@ export const isFb = (v, tx) => {
   return true;
 };
 
-export const isLine = (v, tx) => {
+export const isThreads = (v, tx) => {
   if (!v || !v.trim()) return true;
-  if (!RE_LINE.test(v.trim())) return tx.valLine;
+  if (!RE_THREADS.test(v.trim())) return tx.valThreads;
   return true;
 };
 
-export const isIg = (v, tx) => {
+export const isZalo = (v, tx) => {
   if (!v || !v.trim()) return true;
-  if (!RE_IG.test(v.trim())) return tx.valIg;
+  if (!RE_ZALO.test(v.trim())) return tx.valZalo;
   return true;
 };
 
-export const isTg = (v, tx) => {
+export const isWhatsapp = (v, tx) => {
   if (!v || !v.trim()) return true;
-  if (!RE_TG.test(v.trim())) return tx.valTg;
+  if (!RE_WHATSAPP.test(v.trim())) return tx.valWhatsapp;
   return true;
 };
 

@@ -33,9 +33,20 @@ export default defineConfig({
         ws: true,
         withCredentials: true,
       },
+      '/admin': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+      },
     },
   },
   build: {
     outDir: 'dist',
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, './index.html'),
+        admin: path.resolve(__dirname, './admin.html'),
+      },
+    },
   },
 })

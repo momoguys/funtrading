@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import R from '../i18n';
+import SEOMeta from './SEOMeta';
 
 /* ── Version history data ── */
 const VERSIONS = [
   {
     ver: 'V1.0.4',
-    date: { vi: '21 tháng 6, 2026', zh: '2026年6月21日', en: 'June 21, 2026' },
+    date: { vi: '21 tháng 6, 2026', zh: '2026年6月21日', en: 'June 21, 2026', th: '21 มิถุนายน 2569' },
     changes: {
       vi: [
         { type: 'fix', text: 'Sửa lỗi seller info – avatar không tải được, xử lý lỗi mạng và fallback mặc định' },
@@ -16,6 +17,8 @@ const VERSIONS = [
         { type: 'feature', text: 'Thêm dialog chi tiết lịch sử (popup xem chi tiết sửa đổi mỗi record)' },
         { type: 'feature', text: 'Thẻ tag trong thẻ card: layout 1 hàng, placeholder cố định để đồng bộ chiều cao' },
         { type: 'feature', text: 'Click được city badge với hover feedback và cursor pointer' },
+        { type: 'feature', text: 'Tối ưu URL – chuyển từ hash (#) sang path (/vi/item/...) thân thiện SEO' },
+        { type: 'feature', text: 'Thêm ngôn ngữ Thái (ไทย) hỗ trợ đa ngôn ngữ' },
       ],
       zh: [
         { type: 'fix', text: '修復 seller info 头像加载失败，处理网络错误并自动显示默认头像' },
@@ -26,6 +29,8 @@ const VERSIONS = [
         { type: 'feature', text: '新增历史记录详情弹窗（点击任意记录查看完整修改信息）' },
         { type: 'feature', text: '卡片 tag 区：单行布局，固定高度占位，确保卡片尺寸一致' },
         { type: 'feature', text: '城市 badge 可点击，带悬停反馈和光标提示' },
+        { type: 'feature', text: 'URL优化 - 从hash路由(#)迁移到SEO友好的path路由(/vi/item/...)' },
+        { type: 'feature', text: '新增泰语(ไทย)支持多语言切换' },
       ],
       en: [
         { type: 'fix', text: 'Fixed seller info avatar loading — proper error handling + fallback avatar' },
@@ -36,6 +41,20 @@ const VERSIONS = [
         { type: 'feature', text: 'Added history detail dialog (click any record to view full edit info)' },
         { type: 'feature', text: 'Card tag area: single-row layout, fixed-height placeholder for consistent sizing' },
         { type: 'feature', text: 'City badge is clickable with hover feedback and cursor hint' },
+        { type: 'feature', text: 'URL optimization – migrated from hash (#) to SEO-friendly path (/vi/item/...) routing' },
+        { type: 'feature', text: 'Added Thai (ไทย) language support for multilingual switching' },
+      ],
+      th: [
+        { type: 'fix', text: 'แก้ไข seller info – อวาตาร์โหลดไม่ได้ จัดการข้อผิดพลาดเครือข่ายและแสดงอวาตาร์เริ่มต้น' },
+        { type: 'fix', text: 'แก้ไขประวัติการแก้ไขซ้ำ – การแก้ไขราคาครั้งเดียวสร้างเพียง 1 รายการ' },
+        { type: 'fix', text: 'แก้ไขการเลื่อนหน้ากระตุก re-render เกินไป แท็ก IP หายไป' },
+        { type: 'fix', text: 'อัปเดต memo comparison ของ MerchCard เพื่อลด re-render ที่ไม่จำเป็น' },
+        { type: 'fix', text: 'แก้ไข config SSL/HTTP ของ server ที่ทำให้ asset โหลดผิดพลาด' },
+        { type: 'feature', text: 'เพิ่ม dialog รายละเอียดประวัติ (คลิกดูรายละเอียดการแก้ไขแต่ละรายการ)' },
+        { type: 'feature', text: 'พื้นที่แท็กในการ์ด: layout แถวเดียว กำหนดความสูงคงที่เพื่อความสม่ำเสมอ' },
+        { type: 'feature', text: 'city badge คลิกได้พร้อม hover feedback และ cursor hint' },
+        { type: 'feature', text: 'เพิ่มประสิทธิภาพ URL - ย้ายจาก hash (#) ไปเป็น path (/vi/item/...) ที่เป็นมิตรกับ SEO' },
+        { type: 'feature', text: 'เพิ่มภาษาไทย (ไทย) รองรับการสลับภาษาหลายภาษา' },
       ],
     },
   },

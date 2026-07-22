@@ -1,24 +1,9 @@
-const { getOne, getAll, runAndSave } = require('./db');
+const { getOne, getAll, runAndSave, runInsert } = require('./db');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { escapeLike } = require('./validate');
 const { revokeUserTokens } = require('./auth');
 
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
-if (!ADMIN_USERNAME) {
-  console.error('FATAL: ADMIN_USERNAME environment variable is required');
-  process.exit(1);
-}
-// Admin password hash — MUST be set via ADMIN_PASSWORD (bcrypt hash) or ADMIN_PASSWORD_PLAIN (will be hashed on startup)
-const ADMIN_PASSWORD_PLAIN = process.env.ADMIN_PASSWORD_PLAIN;
-const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD || (ADMIN_PASSWORD_PLAIN ? bcrypt.hashSync(ADMIN_PASSWORD_PLAIN, 12) : null);
-
-if (!ADMIN_PASSWORD_HASH) {
-  console.error('FATAL: ADMIN_PASSWORD or ADMIN_PASSWORD_PLAIN environment variable is required');
-  process.exit(1);
-}
-
-// JWT_SECRET must be set via environment variable in production
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   console.error('FATAL: JWT_SECRET environment variable is required');
@@ -26,71 +11,73 @@ if (!JWT_SECRET) {
 }
 const JWT_EXPIRES_IN = '24h';
 
-// Audit log helper
-function auditLog(action, details, adminUser) {
+function auditLog(action, details, adminUser, adminRole) {
   const now = new Date().toISOString();
-  console.log(`[AUDIT] ${now} | ${adminUser} | ${action} | ${JSON.stringify(details)}`);
+  console.log(`[AUDIT] ${now} | ${adminRole || 'admin'} | ${adminUser} | ${action} | ${JSON.stringify(details)}`);
 }
 
 function setupAdminRoutes(app) {
-  // ── Admin Login ──
-  app.post('/api/admin/login', async (req, res) => {
-    try {
-      const { username, password } = req.body;
-      if (!username || !password) {
-        return res.status(401).json({ error: 'Invalid credentials' });
-      }
-      if (username !== ADMIN_USERNAME || !(await bcrypt.compare(password, ADMIN_PASSWORD_HASH))) {
-        return res.status(401).json({ error: 'Invalid credentials' });
-      }
-      const token = jwt.sign({ role: 'admin', username }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
-      
-      // Set httpOnly cookie
-      res.cookie('admin_token', token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        maxAge: 24 * 60 * 60 * 1000 // 24 hours
-      });
-      
-      res.json({ username });
-    } catch (e) {
-      console.error('Admin login error:', e.message);
-      res.status(500).json({ error: 'Internal server error' });
-    }
-  });
-
   // ── Admin Auth Middleware ──
   const adminAuth = (req, res, next) => {
-    // Try to get token from cookie first, then from Authorization header
     let token = null;
-    
-    // Check cookie (parsed by cookie-parser middleware)
     if (req.cookies && req.cookies['admin_token']) {
       token = req.cookies['admin_token'];
     }
-    
-    // Fallback to Authorization header
     if (!token) {
       const authHeader = req.headers.authorization;
       if (authHeader && authHeader.startsWith('Bearer ')) {
         token = authHeader.slice(7);
       }
     }
-    
     if (!token) {
       return res.status(401).json({ error: 'No token provided' });
     }
-    
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
-      if (decoded.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-      req.adminUser = decoded.username;
+      if (decoded.role !== 'admin' && decoded.role !== 'super_admin') {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+      req.adminUser = decoded.email;
+      req.adminRole = decoded.role;
       next();
     } catch (e) {
       return res.status(401).json({ error: 'Invalid or expired token' });
     }
   };
+
+  // ── Super Admin Only Middleware ──
+  const superAdminOnly = (req, res, next) => {
+    if (req.adminRole !== 'super_admin') {
+      return res.status(403).json({ error: 'Super admin only' });
+    }
+    next();
+  };
+
+  // ── Admin Login ──
+  app.post('/api/admin/login', async (req, res) => {
+    try {
+      const { email, password } = req.body;
+      if (!email || !password) {
+        return res.status(401).json({ error: 'Email and password are required' });
+      }
+      const admin = getOne('SELECT * FROM admins WHERE email = ?', [email]);
+      if (!admin || !(await bcrypt.compare(password, admin.password_hash))) {
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+      const token = jwt.sign({ role: admin.role, email: admin.email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+      runAndSave('UPDATE admins SET last_login_at = ? WHERE id = ?', [new Date().toISOString(), admin.id]);
+      res.cookie('admin_token', token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'strict',
+        maxAge: 24 * 60 * 60 * 1000,
+      });
+      res.json({ email: admin.email, role: admin.role });
+    } catch (e) {
+      console.error('Admin login error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
 
   // ── Admin Logout ──
   app.post('/api/admin/logout', (req, res) => {
@@ -100,7 +87,7 @@ function setupAdminRoutes(app) {
 
   // ── Verify token ──
   app.get('/api/admin/verify', adminAuth, (req, res) => {
-    res.json({ username: req.adminUser });
+    res.json({ email: req.adminUser, role: req.adminRole });
   });
 
   // ── Dashboard Stats ──
@@ -136,7 +123,7 @@ function setupAdminRoutes(app) {
   // ── All Users ──
   app.get('/api/admin/users', adminAuth, (req, res) => {
     try {
-      const { search, page = 1, limit = 20 } = req.query;
+      const { search, page = 1, limit = 20, banned } = req.query;
       const offset = (parseInt(page) - 1) * parseInt(limit);
 
       let whereClause = 'WHERE 1=1';
@@ -145,6 +132,10 @@ function setupAdminRoutes(app) {
         whereClause += ' AND (username LIKE ? OR email LIKE ? OR uid LIKE ?)';
         const s = `%${escapeLike(search)}%`;
         params.push(s, s, s);
+      }
+      if (banned !== undefined && banned !== '') {
+        whereClause += ` AND banned = ?`;
+        params.push(banned === 'true' ? 1 : 0);
       }
 
       const countRow = getOne(`SELECT COUNT(*) as total FROM users ${whereClause}`, params);
@@ -168,6 +159,7 @@ function setupAdminRoutes(app) {
           tg: u.tg || '',
           color: u.color,
           verified: !!u.verified,
+          banned: !!u.banned,
           rating: u.rating || 0,
           reviewCount: u.review_count || 0,
           itemCount: u.item_count || 0,
@@ -187,12 +179,10 @@ function setupAdminRoutes(app) {
     try {
       const userId = req.params.id;
       const { verified } = req.body;
-      
       if (typeof verified !== 'boolean') {
         return res.status(400).json({ error: 'verified must be a boolean' });
       }
-      
-      auditLog('UPDATE_USER_VERIFIED', { userId, verified }, req.adminUser);
+      auditLog('UPDATE_USER_VERIFIED', { userId, verified }, req.adminUser, req.adminRole);
       runAndSave('UPDATE users SET verified = ? WHERE id = ?', [verified ? 1 : 0, userId]);
       res.json({ success: true, verified });
     } catch (e) {
@@ -201,18 +191,15 @@ function setupAdminRoutes(app) {
     }
   });
 
-  // ── Ban/Unban User (invalidates all tokens) ──
+  // ── Ban/Unban User ──
   app.patch('/api/admin/users/:id/ban', adminAuth, (req, res) => {
     try {
       const userId = req.params.id;
       const { banned } = req.body;
-      
       if (typeof banned !== 'boolean') {
         return res.status(400).json({ error: 'banned must be a boolean' });
       }
-      
-      auditLog(banned ? 'BAN_USER' : 'UNBAN_USER', { userId }, req.adminUser);
-      // Increment token_version to invalidate all existing sessions
+      auditLog(banned ? 'BAN_USER' : 'UNBAN_USER', { userId }, req.adminUser, req.adminRole);
       if (banned) {
         revokeUserTokens(userId);
       }
@@ -228,13 +215,51 @@ function setupAdminRoutes(app) {
   app.delete('/api/admin/users/:id', adminAuth, (req, res) => {
     try {
       const userId = req.params.id;
-      auditLog('DELETE_USER', { userId }, req.adminUser);
-      // Revoke all tokens before deleting
+      auditLog('DELETE_USER', { userId }, req.adminUser, req.adminRole);
       revokeUserTokens(userId);
       runAndSave('DELETE FROM users WHERE id = ?', [userId]);
       res.json({ success: true });
     } catch (e) {
       console.error('Delete user error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  // ── Full User Edit ──
+  app.put('/api/admin/users/:id', adminAuth, (req, res) => {
+    try {
+      const userId = req.params.id;
+      const { username, email, region, bio, fb, line, ig, tg, color, verified, banned } = req.body;
+      
+      const updates = [];
+      const params = [];
+      
+      if (username !== undefined) { updates.push('username = ?'); params.push(username); }
+      if (email !== undefined) { updates.push('email = ?'); params.push(email); }
+      if (region !== undefined) { updates.push('region = ?'); params.push(region); }
+      if (bio !== undefined) { updates.push('bio = ?'); params.push(bio); }
+      if (fb !== undefined) { updates.push('fb = ?'); params.push(fb); }
+      if (line !== undefined) { updates.push('line = ?'); params.push(line); }
+      if (ig !== undefined) { updates.push('ig = ?'); params.push(ig); }
+      if (tg !== undefined) { updates.push('tg = ?'); params.push(tg); }
+      if (color !== undefined) { updates.push('color = ?'); params.push(color); }
+      if (verified !== undefined) { updates.push('verified = ?'); params.push(verified ? 1 : 0); }
+      if (banned !== undefined) { 
+        updates.push('banned = ?'); 
+        params.push(banned ? 1 : 0);
+        if (banned) revokeUserTokens(userId);
+      }
+      
+      if (updates.length === 0) {
+        return res.status(400).json({ error: 'No fields to update' });
+      }
+      
+      params.push(userId);
+      auditLog('UPDATE_USER', { userId, fields: updates.map(u => u.split('=')[0].trim()) }, req.adminUser, req.adminRole);
+      runAndSave(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
+      res.json({ success: true });
+    } catch (e) {
+      console.error('Update user error:', e.message);
       res.status(500).json({ error: 'Internal server error' });
     }
   });
@@ -308,7 +333,7 @@ function setupAdminRoutes(app) {
       if (!['active', 'sold', 'delisted'].includes(status)) {
         return res.status(400).json({ error: 'Invalid status' });
       }
-      auditLog('UPDATE_ITEM_STATUS', { itemId: req.params.id, status }, req.adminUser);
+      auditLog('UPDATE_ITEM_STATUS', { itemId: req.params.id, status }, req.adminUser, req.adminRole);
       runAndSave('UPDATE items SET status = ? WHERE id = ?', [status, req.params.id]);
       res.json({ success: true });
     } catch (e) {
@@ -321,7 +346,7 @@ function setupAdminRoutes(app) {
   app.delete('/api/admin/items/:id', adminAuth, (req, res) => {
     try {
       const itemId = req.params.id;
-      auditLog('DELETE_ITEM', { itemId }, req.adminUser);
+      auditLog('DELETE_ITEM', { itemId }, req.adminUser, req.adminRole);
       runAndSave('DELETE FROM items WHERE id = ?', [itemId]);
       res.json({ success: true });
     } catch (e) {
@@ -356,7 +381,7 @@ function setupAdminRoutes(app) {
   app.delete('/api/admin/reviews/:id', adminAuth, (req, res) => {
     try {
       const reviewId = req.params.id;
-      auditLog('DELETE_REVIEW', { reviewId }, req.adminUser);
+      auditLog('DELETE_REVIEW', { reviewId }, req.adminUser, req.adminRole);
       runAndSave('DELETE FROM reviews WHERE id = ?', [reviewId]);
       res.json({ success: true });
     } catch (e) {
@@ -424,7 +449,7 @@ function setupAdminRoutes(app) {
       if (!slug || !group || !nameEn) {
         return res.status(400).json({ error: 'slug, group, and nameEn are required' });
       }
-      auditLog('CREATE_TAG', { slug, group, nameEn }, req.adminUser);
+      auditLog('CREATE_TAG', { slug, group, nameEn }, req.adminUser, req.adminRole);
       runAndSave(
         'INSERT INTO canonical_tags (slug, "group", name_en, synonyms) VALUES (?,?,?,?)',
         [slug, group, nameEn, JSON.stringify(synonyms || [])]
@@ -440,15 +465,13 @@ function setupAdminRoutes(app) {
     try {
       const { group, nameEn, synonyms, newSlug } = req.body;
       const oldSlug = req.params.slug;
-      auditLog('UPDATE_TAG', { oldSlug, newSlug, group, nameEn }, req.adminUser);
+      auditLog('UPDATE_TAG', { oldSlug, newSlug, group, nameEn }, req.adminUser, req.adminRole);
 
       if (newSlug && newSlug !== oldSlug) {
-        // Rename slug
         runAndSave(
           'UPDATE canonical_tags SET slug = ?, "group" = ?, name_en = ?, synonyms = ? WHERE slug = ?',
           [newSlug, group, nameEn, JSON.stringify(synonyms || []), oldSlug]
         );
-        // Update items that reference the old slug
         const items = getAll('SELECT id, tag_slugs FROM items WHERE tag_slugs LIKE ?', [`%${escapeLike(oldSlug)}%`]);
         for (const item of items) {
           const slugs = JSON.parse(item.tag_slugs || '[]');
@@ -471,8 +494,7 @@ function setupAdminRoutes(app) {
   app.delete('/api/admin/tags/:slug', adminAuth, (req, res) => {
     try {
       const slug = req.params.slug;
-      auditLog('DELETE_TAG', { slug }, req.adminUser);
-      // Remove tag from items that reference it
+      auditLog('DELETE_TAG', { slug }, req.adminUser, req.adminRole);
       const items = getAll('SELECT id, tag_slugs FROM items WHERE tag_slugs LIKE ?', [`%${escapeLike(slug)}%`]);
       for (const item of items) {
         const slugs = JSON.parse(item.tag_slugs || '[]');
@@ -522,7 +544,7 @@ function setupAdminRoutes(app) {
       if (!slug || !nameEn) {
         return res.status(400).json({ error: 'slug and nameEn are required' });
       }
-      auditLog('CREATE_IP', { slug, nameEn }, req.adminUser);
+      auditLog('CREATE_IP', { slug, nameEn }, req.adminUser, req.adminRole);
       runAndSave(
         'INSERT INTO ips (slug, domain, name_en, name_zh, name_vi, aliases) VALUES (?,?,?,?,?,?)',
         [slug, domain || '', nameEn, nameZh || '', nameVi || '', JSON.stringify(aliases || [])]
@@ -538,7 +560,7 @@ function setupAdminRoutes(app) {
     try {
       const { domain, nameEn, nameZh, nameVi, aliases, newSlug } = req.body;
       const oldSlug = req.params.slug;
-      auditLog('UPDATE_IP', { oldSlug, newSlug, nameEn }, req.adminUser);
+      auditLog('UPDATE_IP', { oldSlug, newSlug, nameEn }, req.adminUser, req.adminRole);
 
       if (newSlug && newSlug !== oldSlug) {
         runAndSave('UPDATE characters SET ip_slug = ? WHERE ip_slug = ?', [newSlug, oldSlug]);
@@ -562,7 +584,7 @@ function setupAdminRoutes(app) {
   app.delete('/api/admin/ips/:slug', adminAuth, (req, res) => {
     try {
       const slug = req.params.slug;
-      auditLog('DELETE_IP', { slug }, req.adminUser);
+      auditLog('DELETE_IP', { slug }, req.adminUser, req.adminRole);
       runAndSave('DELETE FROM characters WHERE ip_slug = ?', [slug]);
       runAndSave('DELETE FROM ips WHERE slug = ?', [slug]);
       res.json({ success: true });
@@ -572,7 +594,7 @@ function setupAdminRoutes(app) {
     }
   });
 
-  // ── Characters CRUD (nested under IP) ──
+  // ── Characters CRUD ──
   app.post('/api/admin/ips/:ipSlug/characters', adminAuth, (req, res) => {
     try {
       const { slug, nameEn, nameZh, nameVi, aliases } = req.body;
@@ -580,7 +602,7 @@ function setupAdminRoutes(app) {
       if (!slug || !nameEn) {
         return res.status(400).json({ error: 'slug and nameEn are required' });
       }
-      auditLog('CREATE_CHAR', { ipSlug, charSlug: slug, nameEn }, req.adminUser);
+      auditLog('CREATE_CHAR', { ipSlug, charSlug: slug, nameEn }, req.adminUser, req.adminRole);
       runAndSave(
         'INSERT INTO characters (slug, ip_slug, name_en, name_zh, name_vi, aliases) VALUES (?,?,?,?,?,?)',
         [slug, ipSlug, nameEn, nameZh || '', nameVi || '', JSON.stringify(aliases || [])]
@@ -596,7 +618,7 @@ function setupAdminRoutes(app) {
     try {
       const { ipSlug, charSlug } = req.params;
       const { nameEn, nameZh, nameVi, aliases, newSlug } = req.body;
-      auditLog('UPDATE_CHAR', { ipSlug, charSlug, newSlug, nameEn }, req.adminUser);
+      auditLog('UPDATE_CHAR', { ipSlug, charSlug, newSlug, nameEn }, req.adminUser, req.adminRole);
 
       if (newSlug && newSlug !== charSlug) {
         runAndSave('DELETE FROM characters WHERE slug = ? AND ip_slug = ?', [charSlug, ipSlug]);
@@ -620,7 +642,7 @@ function setupAdminRoutes(app) {
   app.delete('/api/admin/ips/:ipSlug/characters/:charSlug', adminAuth, (req, res) => {
     try {
       const { ipSlug, charSlug } = req.params;
-      auditLog('DELETE_CHAR', { ipSlug, charSlug }, req.adminUser);
+      auditLog('DELETE_CHAR', { ipSlug, charSlug }, req.adminUser, req.adminRole);
       runAndSave('DELETE FROM characters WHERE slug = ? AND ip_slug = ?', [charSlug, ipSlug]);
       res.json({ success: true });
     } catch (e) {
@@ -644,6 +666,113 @@ function setupAdminRoutes(app) {
       res.json({ history: rows, total: countRow?.total || 0 });
     } catch (e) {
       console.error('Admin edit history error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  // ── Admin Accounts Management (Super Admin Only) ──
+  app.get('/api/admin/admins', adminAuth, superAdminOnly, (req, res) => {
+    try {
+      const admins = getAll('SELECT id, email, role, created_at, last_login_at FROM admins ORDER BY id DESC');
+      res.json({ admins: admins.map(a => ({
+        id: a.id,
+        email: a.email,
+        role: a.role,
+        createdAt: a.created_at,
+        lastLoginAt: a.last_login_at || '',
+      }))});
+    } catch (e) {
+      console.error('Admin get admins error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.post('/api/admin/admins', adminAuth, superAdminOnly, async (req, res) => {
+    try {
+      const { email, password, role = 'admin' } = req.body;
+      if (!email || !password) {
+        return res.status(400).json({ error: 'email and password are required' });
+      }
+      if (!['admin', 'super_admin'].includes(role)) {
+        return res.status(400).json({ error: 'Invalid role' });
+      }
+      const existing = getOne('SELECT id FROM admins WHERE email = ?', [email]);
+      if (existing) {
+        return res.status(400).json({ error: 'Email already exists' });
+      }
+      const passwordHash = await bcrypt.hash(password, 12);
+      auditLog('CREATE_ADMIN', { email, role }, req.adminUser, req.adminRole);
+      const id = runInsert(
+        'INSERT INTO admins (email, password_hash, role, created_at) VALUES (?,?,?,?)',
+        [email, passwordHash, role, new Date().toISOString()]
+      );
+      res.json({ success: true, id });
+    } catch (e) {
+      console.error('Create admin error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.put('/api/admin/admins/:id', adminAuth, superAdminOnly, async (req, res) => {
+    try {
+      const adminId = req.params.id;
+      const { email, password, role } = req.body;
+      const existing = getOne('SELECT * FROM admins WHERE id = ?', [adminId]);
+      if (!existing) {
+        return res.status(404).json({ error: 'Admin not found' });
+      }
+      if (existing.role === 'super_admin' && req.adminUser !== existing.email) {
+        return res.status(403).json({ error: 'Cannot modify another super admin' });
+      }
+      const updates = [];
+      const params = [];
+      if (email !== undefined && email !== existing.email) {
+        const checkEmail = getOne('SELECT id FROM admins WHERE email = ? AND id != ?', [email, adminId]);
+        if (checkEmail) {
+          return res.status(400).json({ error: 'Email already exists' });
+        }
+        updates.push('email = ?');
+        params.push(email);
+      }
+      if (password !== undefined && password) {
+        updates.push('password_hash = ?');
+        params.push(await bcrypt.hash(password, 12));
+      }
+      if (role !== undefined && role !== existing.role) {
+        if (!['admin', 'super_admin'].includes(role)) {
+          return res.status(400).json({ error: 'Invalid role' });
+        }
+        updates.push('role = ?');
+        params.push(role);
+      }
+      if (updates.length === 0) {
+        return res.status(400).json({ error: 'No fields to update' });
+      }
+      params.push(adminId);
+      auditLog('UPDATE_ADMIN', { adminId, fields: updates.map(u => u.split('=')[0].trim()) }, req.adminUser, req.adminRole);
+      runAndSave(`UPDATE admins SET ${updates.join(', ')} WHERE id = ?`, params);
+      res.json({ success: true });
+    } catch (e) {
+      console.error('Update admin error:', e.message);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  app.delete('/api/admin/admins/:id', adminAuth, superAdminOnly, (req, res) => {
+    try {
+      const adminId = req.params.id;
+      const existing = getOne('SELECT * FROM admins WHERE id = ?', [adminId]);
+      if (!existing) {
+        return res.status(404).json({ error: 'Admin not found' });
+      }
+      if (existing.role === 'super_admin') {
+        return res.status(403).json({ error: 'Cannot delete super admin' });
+      }
+      auditLog('DELETE_ADMIN', { adminId, email: existing.email }, req.adminUser, req.adminRole);
+      runAndSave('DELETE FROM admins WHERE id = ?', [adminId]);
+      res.json({ success: true });
+    } catch (e) {
+      console.error('Delete admin error:', e.message);
       res.status(500).json({ error: 'Internal server error' });
     }
   });

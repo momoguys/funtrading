@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../utils/AuthContext';
 import { api } from '../utils/api';
+import { useMedia } from '../utils/useMedia';
 
 // Unified floating chat hub — list ↔ chat in same panel with transition
 export default function ChatFAB({ tx, onNav, page }) {
@@ -10,6 +11,7 @@ export default function ChatFAB({ tx, onNav, page }) {
   const [newPeerId, setNewPeerId] = useState('');
   const [unreadTotal, setUnreadTotal] = useState(0);
   const panelRef = useRef();
+  const isMobile = useMedia('(max-width: 768px)');
 
   // Chat state (inline, no separate ChatBox)
   const [chatPeer, setChatPeer] = useState(null); // {id,name,avatar,color}
@@ -19,6 +21,11 @@ export default function ChatFAB({ tx, onNav, page }) {
   const bottomRef = useRef();
   const inputRef = useRef();
   const fileInputRef = useRef(null);
+
+  // Swipe-to-hide state
+  const [dragOffset, setDragOffset] = useState(0);
+  const dragStartY = useRef(0);
+  const isDragging = useRef(false);
 
   // Load conversations
   const loadConvs = useCallback(async () => {
@@ -254,18 +261,102 @@ export default function ChatFAB({ tx, onNav, page }) {
 
   if (!user) return null;
 
+  // Swipe handlers — close panel on swipe down from top area only
+  const handleTouchStart = (e) => {
+    isDragging.current = true;
+    dragStartY.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e) => {
+    if (!isDragging.current) return;
+    const delta = e.touches[0].clientY - dragStartY.current;
+    if (delta > 0) {
+      e.preventDefault();
+      setDragOffset(delta);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (!isDragging.current) return;
+    isDragging.current = false;
+    if (dragOffset > 80) {
+      closePanel();
+    } else {
+      setDragOffset(0);
+    }
+  };
+
+  const closePanel = () => {
+    setOpen(false);
+    setChatPeer(null);
+    setDragOffset(0);
+  };
+
+  // Mark all chats as read when opening panel
+  const openPanel = () => {
+    setOpen(true);
+    loadConvs();
+    pollUnread();
+    // Mark all unread conversations as read
+    convs.forEach(c => {
+      if (c.unread > 0) {
+        api.markChatRead(c.peer_id).catch(() => {});
+      }
+    });
+    setUnreadTotal(0);
+  };
+
   return (
     <div ref={panelRef} className="chat-fab-root" style={{ position: 'fixed', bottom: '20px', right: '20px', zIndex: 910 }}>
+      {/* Overlay for mobile */}
+      {isMobile && open && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
+          zIndex: 909, animation: 'fadeIn 0.2s ease'
+        }} onClick={closePanel} />
+      )}
+
       {/* Panel */}
       {open && (
-        <div className="chat-fab-panel" style={{
-          position: 'absolute', bottom: '60px', right: '0',
-          width: '320px', height: '440px', background: '#141414',
-          borderRadius: '16px', border: '1px solid rgba(255,255,255,0.08)',
-          boxShadow: '0 20px 60px rgba(0,0,0,0.6)',
-          display: 'flex', flexDirection: 'column', overflow: 'hidden',
-          animation: 'scaleIn 0.18s ease',
-        }}>
+        <div className="chat-fab-panel"
+          style={isMobile ? {
+            position: 'fixed', bottom: 0, left: 0, right: 0,
+            width: '100%', maxHeight: '70vh', background: '#141414',
+            borderRadius: '20px 20px 0 0', border: 'none',
+            boxShadow: '0 -10px 40px rgba(0,0,0,0.5)',
+            display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            animation: 'slideUp 0.25s ease',
+            transform: dragOffset > 0 ? `translateY(${dragOffset}px)` : 'none',
+            transition: dragOffset === 0 ? 'transform 0.2s ease' : 'none',
+            zIndex: 910,
+          } : {
+            position: 'absolute', bottom: '60px', right: '0',
+            width: '320px', height: '440px', background: '#141414',
+            borderRadius: '16px', border: '1px solid rgba(255,255,255,0.08)',
+            boxShadow: '0 20px 60px rgba(0,0,0,0.6)',
+            display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            animation: 'scaleIn 0.18s ease',
+          }}
+        >
+          {/* Drag handle for mobile */}
+          {isMobile && (
+            <div style={{
+              display: 'flex', justifyContent: 'center', padding: '12px 0 8px',
+              flexShrink: 0,
+              touchAction: 'none',
+              cursor: 'grab',
+            }}
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+            >
+              <div style={{
+                width: '40px', height: '4px', borderRadius: '2px',
+                background: 'rgba(255,255,255,0.3)'
+              }} />
+            </div>
+          )}
+
           {/* === VIEW: Conversation List === */}
           {!chatPeer && (
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%', animation: 'fadeIn 0.18s ease' }}>
@@ -276,8 +367,16 @@ export default function ChatFAB({ tx, onNav, page }) {
                 background: 'rgba(255,255,255,0.02)', flexShrink: 0
               }}>
                 <span style={{ fontSize: '14px', fontWeight: '800', color: 'var(--t1)' }}>💬 {tx?.chat || 'Messages'}</span>
-                <button onClick={() => setOpen(false)}
-                  style={{ background: 'transparent', border: 'none', color: 'var(--t3)', cursor: 'pointer', fontSize: '16px' }}>✕</button>
+                <button onClick={closePanel}
+                  style={{
+                    background: 'rgba(255,0,144,0.15)', border: '1px solid rgba(255,0,144,0.3)',
+                    color: 'var(--pink)', cursor: 'pointer', fontSize: '14px',
+                    padding: '6px 12px', borderRadius: '8px', fontWeight: '700',
+                    transition: 'all 0.15s'
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.25)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.15)'; }}
+                >{tx?.close || 'Close'}</button>
               </div>
 
               {/* Start new chat */}
@@ -386,8 +485,16 @@ export default function ChatFAB({ tx, onNav, page }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '13px', fontWeight: '700' }}>{chatPeer.name}</div>
                 </div>
-                <button onClick={() => { setChatPeer(null); if (!convs.length) setOpen(false); }}
-                  style={{ background: 'transparent', border: 'none', color: 'var(--t3)', cursor: 'pointer', fontSize: '16px' }}>✕</button>
+                <button onClick={closePanel}
+                  style={{
+                    background: 'rgba(255,0,144,0.15)', border: '1px solid rgba(255,0,144,0.3)',
+                    color: 'var(--pink)', cursor: 'pointer', fontSize: '14px',
+                    padding: '6px 12px', borderRadius: '8px', fontWeight: '700',
+                    transition: 'all 0.15s'
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.25)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.15)'; }}
+                >{tx?.close || 'Close'}</button>
               </div>
 
               {/* Messages */}
@@ -487,49 +594,54 @@ export default function ChatFAB({ tx, onNav, page }) {
 
       {/* FAB buttons - vertical stack */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
-        {/* Post button - white "+" on pink */}
-        <button 
-          onClick={() => onNav('post')}
-          className="chat-fab-button"
-          onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-          style={{
-            width: '52px', height: '52px', borderRadius: '50%',
-            background: 'var(--pink)',
-            border: '2px solid rgba(255,255,255,0.15)',
-            boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
-            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '28px', fontWeight: '300', color: '#fff',
-            transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
-            position: 'relative',
-          }}>
-          +
-        </button>
+        {/* Post button - white "+" on pink (hidden on item detail and post pages) */}
+        {page !== 'item' && page !== 'post' && (
+          <button
+            onClick={() => onNav('post')}
+            className="chat-fab-button"
+            onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+            style={{
+              width: '52px', height: '52px', borderRadius: '50%',
+              background: 'var(--pink)',
+              border: '2px solid rgba(255,255,255,0.15)',
+              boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
+              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '28px', fontWeight: '300', color: '#fff',
+              transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
+              position: 'relative',
+            }}>
+            +
+          </button>
+        )}
 
-        <button onClick={() => { setOpen(!open); if (!open) { loadConvs(); pollUnread(); } }}
-          className="chat-fab-button"
-          onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
-          onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-          style={{
-            width: '52px', height: '52px', borderRadius: '50%',
-            background: 'var(--pink)',
-            border: '2px solid rgba(255,255,255,0.15)',
-            boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
-            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '22px', transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
-            position: 'relative',
-          }}>
-          💬
-          {unreadTotal > 0 && (
-            <span style={{
-              position: 'absolute', top: '-4px', right: '-6px',
-              minWidth: '18px', height: '18px', borderRadius: '99px',
-              background: '#ef4444', color: '#fff', fontSize: '10px', fontWeight: '800',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              padding: '0 5px', boxShadow: '0 0 10px rgba(239,68,68,0.5)'
-            }}>{unreadTotal > 99 ? '99+' : unreadTotal}</span>
-          )}
-        </button>
+        {/* Chat button (hidden on item detail page) */}
+        {page !== 'item' && (
+          <button onClick={openPanel}
+            className="chat-fab-button"
+            onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
+            style={{
+              width: '52px', height: '52px', borderRadius: '50%',
+              background: 'var(--pink)',
+              border: '2px solid rgba(255,255,255,0.15)',
+              boxShadow: '0 4px 20px rgba(255,0,144,0.35)',
+              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '22px', transition: 'all 0.2s cubic-bezier(0.33,1,0.68,1)',
+              position: 'relative',
+            }}>
+            💬
+            {unreadTotal > 0 && (
+              <span style={{
+                position: 'absolute', top: '-4px', right: '-6px',
+                minWidth: '18px', height: '18px', borderRadius: '99px',
+                background: '#ef4444', color: '#fff', fontSize: '10px', fontWeight: '800',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                padding: '0 5px', boxShadow: '0 0 10px rgba(239,68,68,0.5)'
+              }}>{unreadTotal > 99 ? '99+' : unreadTotal}</span>
+            )}
+          </button>
+        )}
 
         {/* Refresh / Random shuffle button - only on home page */}
         {page === 'home' && (

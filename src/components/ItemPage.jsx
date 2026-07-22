@@ -18,7 +18,7 @@ function buildGalleryImages(item, g) {
     }
   }
   if (images.length === 0) {
-    images.push({ type: 'gradient', colors: [g[0], g[1]], index: 0 });
+    images.push({ type: 'gradient', colors: [g?.[0] || '#333', g?.[1] || '#555'], index: 0 });
   }
   return images;
 }
@@ -44,9 +44,9 @@ function formatGroupItemPrice(price, curr) {
   if (typeof raw === 'string' && (/[₫NT$]/.test(raw) || raw.startsWith('$'))) {
     return raw;
   }
-  if (curr === 0) return fmtVND(raw) + ' ₫';
-  if (curr === 1) return 'NT$ ' + raw;
-  if (curr === 2) return '$ ' + raw;
+  if (curr === 0) return fmtVND(raw) + '₫';
+  if (curr === 1) return 'NT$' + raw;
+  if (curr === 2) return '$' + raw;
   return raw;
 }
 
@@ -78,12 +78,19 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
   const touchStartX = useRef(0);
   const touchEndX = useRef(0);
 
+  // Reset activeImg when item changes to prevent out-of-bounds access
+  useEffect(() => {
+    setActiveImg(0);
+  }, [item?.id]);
+
   // All combo items are equal — display the main item (images are shared across the group)
   // Use local override if the main item was edited inline
   const displayItem = mainItemLocal || item;
   const actualG = displayItem.g || displayItem.gradient || item.g || item.gradient || ['#333', '#555'];
   const galleryImages = buildGalleryImages(displayItem, actualG);
   const imgCount = galleryImages.length;
+  // Clamp activeImg to valid range
+  const safeActiveImg = Math.min(activeImg, Math.max(0, imgCount - 1));
 
   const g = displayItem.g || displayItem.gradient || ['#333', '#555'];
 
@@ -585,15 +592,20 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
           >
-            {galleryImages[activeImg].type === 'image' ? (
+            {galleryImages[safeActiveImg].type === 'image' ? (
               <img 
-                src={galleryImages[activeImg].src} 
+                src={galleryImages[safeActiveImg].src} 
                 alt="" 
+                loading="lazy"
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
                 onClick={() => imgCount > 1 && handleManualNav(goNext)}
+                onError={(e) => {
+                  e.target.style.display = 'none';
+                  e.target.parentElement.style.background = `linear-gradient(135deg, ${g[0]}, ${g[1]})`;
+                }}
               />
             ) : (
-              <div style={{ width: '100%', height: '100%', background: `linear-gradient(135deg,${galleryImages[activeImg].colors?.[0] || g[0]},${galleryImages[activeImg].colors?.[1] || g[1]}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: '100%', height: '100%', background: `linear-gradient(135deg,${galleryImages[safeActiveImg].colors?.[0] || g[0]},${galleryImages[safeActiveImg].colors?.[1] || g[1]}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <span style={{ fontSize: '72px', opacity: 0.08 }}>📦</span>
               </div>
             )}
@@ -605,7 +617,7 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                 borderRadius: '99px', fontSize: '11px', fontWeight: '600',
                 color: 'rgba(255,255,255,0.9)', border: '1px solid rgba(255,255,255,0.12)',
               }}>
-                {activeImg + 1}/{imgCount}
+                {safeActiveImg + 1}/{imgCount}
               </div>
             )}
             {/* Mobile thumbnail dots */}
@@ -620,7 +632,7 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                     onClick={() => handleManualNav(() => setActiveImg(i))}
                     style={{
                       width: '6px', height: '6px', borderRadius: '50%',
-                      background: i === activeImg ? '#fff' : 'rgba(255,255,255,0.3)',
+                      background: i === safeActiveImg ? '#fff' : 'rgba(255,255,255,0.3)',
                       border: 'none', cursor: 'pointer',
                       transition: 'all 0.2s',
                     }}
@@ -691,11 +703,11 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
             <div style={{
               flex: '1 1 0', minWidth: 0,
               aspectRatio: '1 / 1', maxHeight: '520px',
-              background: `linear-gradient(135deg,${galleryImages[activeImg].colors?.[0] || g[0]},${galleryImages[activeImg].colors?.[1] || g[1]})`,
+              background: `linear-gradient(135deg,${galleryImages[safeActiveImg].colors?.[0] || g[0]},${galleryImages[safeActiveImg].colors?.[1] || g[1]})`,
               borderRadius: '14px', overflow: 'hidden', position: 'relative',
             }}>
-              {galleryImages[activeImg].type === 'image' ? (
-                <img src={galleryImages[activeImg].src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {galleryImages[safeActiveImg].type === 'image' ? (
+                <img src={galleryImages[safeActiveImg].src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={(e) => { e.target.style.display = 'none'; }} />
               ) : (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '72px', opacity: 0.08 }}>
                   📦
@@ -869,7 +881,7 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
               {allComboItems.length > 0 && (
                 <div style={{ padding: '16px 0', borderBottom: '1px solid var(--bd)' }}>
                   <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--pink)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '14px' }}>
-                    {lang === 'zh' ? `包含 ${allComboItems.length} 件商品` : lang === 'vi' ? `${allComboItems.length} sản phẩm` : `${allComboItems.length} Items`}
+                    {allComboItems.length} items
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     {allComboItems.map((gi, index) => {
@@ -878,8 +890,10 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                       return (
                         <div key={gi.id}
                           style={{
-                            background: isEditing ? 'rgba(255,0,144,0.04)' : 'var(--s1)',
-                            border: `1px solid ${isEditing ? 'rgba(255,0,144,0.25)' : 'var(--bd)'}`,
+                            background: isEditing
+                              ? 'repeating-linear-gradient(45deg, rgba(234,51,142,0.10) 0px, rgba(234,51,142,0.10) 10px, rgba(234,51,142,0.06) 10px, rgba(234,51,142,0.06) 20px)'
+                              : 'repeating-linear-gradient(45deg, rgba(234,51,142,0.08) 0px, rgba(234,51,142,0.08) 10px, rgba(234,51,142,0.03) 10px, rgba(234,51,142,0.03) 20px)',
+                            border: `1px solid ${isEditing ? 'rgba(234,51,142,0.35)' : 'rgba(234,51,142,0.25)'}`,
                             borderRadius: '12px',
                             padding: isEditing ? '16px' : '14px 16px',
                             transition: 'all 0.2s ease',
@@ -1335,7 +1349,7 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                     <div style={{ height: '1px', background: 'var(--bd)', margin: '16px 0 18px' }} />
                   )}
                   <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--pink)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '14px' }}>
-                    {lang === 'zh' ? `包含 ${allComboItems.length} 件商品` : lang === 'vi' ? `${allComboItems.length} sản phẩm` : `${allComboItems.length} Items`}
+                    {allComboItems.length} items
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                     {allComboItems.map((gi, index) => {
@@ -1344,8 +1358,10 @@ export default function ItemPage({ item, tx, onBack, onViewSeller, onView, onEdi
                       return (
                         <div key={gi.id}
                           style={{
-                            background: isEditing ? 'rgba(255,0,144,0.04)' : 'var(--s2)',
-                            border: `1px solid ${isEditing ? 'rgba(255,0,144,0.25)' : 'var(--bd)'}`,
+                            background: isEditing
+                              ? 'repeating-linear-gradient(45deg, rgba(234,51,142,0.10) 0px, rgba(234,51,142,0.10) 10px, rgba(234,51,142,0.06) 10px, rgba(234,51,142,0.06) 20px)'
+                              : 'repeating-linear-gradient(45deg, rgba(234,51,142,0.08) 0px, rgba(234,51,142,0.08) 10px, rgba(234,51,142,0.03) 10px, rgba(234,51,142,0.03) 20px)',
+                            border: `1px solid ${isEditing ? 'rgba(234,51,142,0.35)' : 'rgba(234,51,142,0.25)'}`,
                             borderRadius: '12px',
                             padding: isEditing ? '16px 18px' : '14px 16px',
                             transition: 'all 0.2s ease',

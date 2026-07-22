@@ -5,7 +5,7 @@ import { useAuth } from '../utils/AuthContext';
 import { tactile } from './SharedUI';
 import Icon from './Icon';
 import { useMedia } from '../utils/useMedia';
-import { COND_CMAP } from '../i18n';
+import { COND_CMAP, ipName as getIpName } from '../i18n';
 import Footer from './Footer';
 
 export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEditItem, onDelistItem, onDescEdit, search, onSearch, onPost, favIds, onToggleFav, categories, ips, tagDefs, initialTag, onTagApplied, onNav, refreshSignal }) {
@@ -317,6 +317,31 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  // Price click handler - toggles price sort (asc/desc cycle)
+  const handlePriceClick = useCallback(() => {
+    setSort(prev => {
+      // 1 = price asc, 2 = price desc, otherwise go to 1
+      if (prev === 1) return 2;
+      if (prev === 2) return 0;
+      return 1;
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // IP click handler - filter by IP slug
+  const handleIpClick = useCallback((slug) => {
+    setSelectedIps(prev => prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Category/condition click handler - filter by condition or category
+  const handleCategoryClick = useCallback((key, type) => {
+    if (type === 'condition') {
+      setSelectedCond(prev => prev === key ? null : key);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   // Listen for refreshFeed event from ChatFAB
   useEffect(() => {
     const onRefresh = () => handleRefreshFeed();
@@ -470,13 +495,17 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel || loading || loadingMore || !hasMore) return;
+    let pending = false;
     const observer = new IntersectionObserver(
       (entries) => { 
-        if (entries[0].isIntersecting && hasMore && !loadingMore) {
-          loadItems(currentPage + 1, true);
+        if (entries[0].isIntersecting && hasMore && !loadingMore && !pending) {
+          pending = true;
+          loadItems(currentPage + 1, true).finally(() => { 
+            pending = false; 
+          });
         }
       },
-      { rootMargin: '400px' }
+      { rootMargin: '600px', threshold: 0.01 }
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -524,7 +553,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.ips ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
-              {lang === 'vi' ? 'IP' : lang === 'en' ? 'IPs' : 'IP 作品'}
+              {tx.sectionIPs}
               {selectedIps.length > 0 && (
                 <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>
               )}
@@ -534,7 +563,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 onClick={(e) => { e.stopPropagation(); setSelectedIps([]); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{tx.btnAll}</button>
             )}
           </div>
           {expandedSections.ips && (
@@ -542,7 +571,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
                 {(ips || []).map((ip) => {
                   const isActive = selectedIps.includes(ip.slug);
-                  const ipName = lang === 'vi' ? (ip.nameVi || ip.nameEn) : lang === 'en' ? ip.nameEn : (ip.nameZh || ip.nameEn);
+                  const ipName = getIpName(ip, lang);
                   return (
                     <IpBubble
                       key={ip.slug}
@@ -567,7 +596,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.cats ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
-              {lang === 'vi' ? 'Danh mục' : lang === 'en' ? 'Categories' : '分類'}
+              {tx.sectionCategories}
               {selectedCat && selectedCat !== 'favs' && selectedCat !== 'myposts' && selectedCat !== 'delisted' && (
                 <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>
               )}
@@ -577,7 +606,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 onClick={(e) => { e.stopPropagation(); setSelectedCat(null); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{tx.btnAll}</button>
             )}
           </div>
           {expandedSections.cats && (
@@ -608,7 +637,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.subCats ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
-                {lang === 'vi' ? 'Danh mục con' : lang === 'en' ? 'Sub-categories' : '二級分類'}
+                {tx.sectionSubCategories}
               </span>
             </div>
             {expandedSections.subCats && subCats.map((sub) => (
@@ -631,7 +660,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: (expandedSections.status !== false) ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
-              {lang === 'vi' ? 'Của tôi' : lang === 'en' ? 'Mine' : '我相關的'}
+              {tx.sectionMine}
               {(selectedCat === 'favs' || selectedCat === 'myposts') && (
                 <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>
               )}
@@ -641,7 +670,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 onClick={(e) => { e.stopPropagation(); setSelectedCat(null); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{tx.btnAll}</button>
             )}
           </div>
           {(expandedSections.status !== false) && (
@@ -669,7 +698,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: (expandedSections.statusDelisted !== false) ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
-              {lang === 'vi' ? 'Trạng thái' : lang === 'en' ? 'Status' : '狀態'}
+              {tx.sectionStatus}
               {(selectedCat === 'delisted') && (
                 <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>
               )}
@@ -679,7 +708,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 onClick={(e) => { e.stopPropagation(); setSelectedCat(null); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{tx.btnAll}</button>
             )}
           </div>
           {(expandedSections.statusDelisted !== false) && (
@@ -708,7 +737,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                   onClick={(e) => { e.stopPropagation(); setSelectedCity(null); }}
                   {...tactile}
                   style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-                >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+                >{tx.btnAll}</button>
               )}
             </div>
             {expandedSections.city && (
@@ -716,7 +745,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {/* "All" option */}
                   <CityBubble
-                    label={lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}
+                    label={tx.btnAll}
                     active={selectedCity === null}
                     onClick={() => setSelectedCity(null)}
                   />
@@ -748,7 +777,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.tags ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
-                {lang === 'vi' ? 'Thẻ' : lang === 'en' ? 'Tags' : '標籤'}
+                {tx.sectionTags}
                 {selectedTags.length > 0 && <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>}
               </span>
               {selectedTags.length > 0 && (
@@ -756,7 +785,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                   onClick={(e) => { e.stopPropagation(); setSelectedTags([]); }}
                   {...tactile}
                   style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-                >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+                >{tx.btnAll}</button>
               )}
             </div>
             {expandedSections.tags && (
@@ -790,7 +819,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ display: 'inline-block', width: '0', height: '0', borderLeft: '4px solid #888', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', transition: 'transform 0.2s', transform: expandedSections.cond ? 'rotate(90deg)' : 'rotate(0deg)' }}></span>
-              {lang === 'vi' ? 'Tình trạng' : lang === 'en' ? 'Condition' : '狀態'}
+              {tx.sectionCondition}
               {selectedCond && <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: 'var(--pink)' }}></span>}
             </span>
             {selectedCond && (
@@ -798,14 +827,14 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 onClick={(e) => { e.stopPropagation(); setSelectedCond(null); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{tx.btnAll}</button>
             )}
           </div>
           {expandedSections.cond && (
             <div style={{ padding: '0 12px' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
                 {Object.entries(COND_CMAP).map(([key, st]) => {
-                  const label = lang === 'zh' ? st.label_zh : lang === 'vi' ? st.label_vi : st.label_en;
+                  const label = lang === 'th' ? (st.label_th || st.label_en) : lang === 'zh' ? st.label_zh : lang === 'vi' ? st.label_vi : st.label_en;
                   const isActive = selectedCond === key;
                   return (
                     <button
@@ -851,7 +880,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 onClick={(e) => { e.stopPropagation(); priceFilterTouched.current = false; setPriceMin(priceRange.min); setPriceMax(priceRange.max); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{tx.btnAll}</button>
             )}
           </div>
           {expandedSections.price && (
@@ -923,7 +952,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 fontSize: '10px', color: 'var(--t3)', textAlign: 'center',
                 marginTop: '4px', opacity: 0.7,
               }}>
-                {lang === 'vi' ? 'Khoảng giá:' : lang === 'en' ? 'Price range:' : '价格区间:'} ₫{priceRange.min.toLocaleString()} — ₫{priceRange.max.toLocaleString()}
+                {tx.priceRangeLabel} ₫{priceRange.min.toLocaleString()} — ₫{priceRange.max.toLocaleString()}
               </div>
             </div>
           )}
@@ -982,7 +1011,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                 onClick={(e) => { e.stopPropagation(); setSince(''); }}
                 {...tactile}
                 style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-              >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+              >{tx.btnAll}</button>
             )}
           </div>
           {expandedSections.posted && (
@@ -1035,7 +1064,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                     onClick={(e) => { e.stopPropagation(); setSort(0); }}
                     {...tactile}
                     style={{ fontSize: '9px', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.2)', borderRadius: '4px', padding: '2px 6px', cursor: 'pointer', fontFamily: 'inherit', letterSpacing: '0.03em' }}
-                  >{lang === 'vi' ? 'Tất cả' : lang === 'en' ? 'All' : '全部'}</button>
+                  >{tx.btnAll}</button>
                 )}
               </div>
               {expandedSections.sort && (
@@ -1219,27 +1248,6 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
               )}
             </div>
 
-            {/* Refresh button for recommendation sort - hidden on mobile */}
-            {!isMobile && (
-            <button onClick={handleRefreshFeed}
-              {...tactile}
-              onMouseEnter={(e) => { if (!refreshing) { e.currentTarget.style.background = 'rgba(255,0,144,0.12)'; e.currentTarget.style.borderColor = 'rgba(255,0,144,0.3)'; } }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)' }}
-              style={{
-                width: isMobile ? '44px' : '36px', height: isMobile ? '44px' : '36px', borderRadius: isMobile ? '12px' : '10px', border: '1px solid rgba(255,255,255,0.08)',
-                background: 'transparent', cursor: refreshing ? 'default' : 'pointer', color: refreshing ? 'var(--t3)' : 'var(--pink)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s', flexShrink: 0,
-              }}
-              title={tx.refreshFeed || 'Refresh recommendations'}
-            >
-              <svg width={isMobile ? '20' : '16'} height={isMobile ? '20' : '16'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                style={{ transform: refreshing ? 'rotate(90deg)' : 'rotate(0deg)', transformOrigin: 'center center', transition: refreshing ? 'transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.25s' : 'transform 0.35s cubic-bezier(0.34, 1.3, 0.64, 1)', opacity: refreshing ? 0.4 : 1 }}>
-                <polyline points="23 4 23 10 17 10" />
-                <polyline points="1 20 1 14 7 14" />
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-              </svg>
-            </button>
-            )}
 
             {!isMobile && (
               <>
@@ -1290,7 +1298,7 @@ export default function HomePage({ lang, setLang, tx, onView, onViewSeller, onEd
                   const gCount = gItems.length;
                   const gImages = m.groupId ? (groupImagesMap[m.groupId] || []) : [];
                   return (
-                    <MerchCard key={m.id} item={m} tx={tx} lang={lang} onView={onView} onViewSeller={onViewSeller} onEdit={onEditItem} onDelist={onDelistItem} onDescEdit={onDescEdit} favIds={favIds} onToggleFav={onToggleFav} onRefresh={handleRefresh} categories={categories} ips={ips} groupCount={gCount} groupImages={gImages.length > 0 ? gImages : null} tagDefs={tagDefs} onTagClick={handleTagClick} />
+                    <MerchCard key={m.id} item={m} tx={tx} lang={lang} onView={onView} onViewSeller={onViewSeller} onEdit={onEditItem} onDelist={onDelistItem} onDescEdit={onDescEdit} favIds={favIds} onToggleFav={onToggleFav} onRefresh={handleRefresh} categories={categories} ips={ips} groupCount={gCount} groupImages={gImages.length > 0 ? gImages : null} tagDefs={tagDefs} onTagClick={handleTagClick} onPriceClick={handlePriceClick} onIpClick={handleIpClick} onCategoryClick={handleCategoryClick} />
                   );
                 })}
               </div>
@@ -1347,7 +1355,7 @@ function SidebarNavItem({ label, active, onClick, icon, indent, hasChildren }) {
 
 /* ── TagCloudBubble ── */
 function TagCloudBubble({ tag, active, onClick, lang }) {
-  const label = lang === 'zh' ? (tag.nameZh || tag.nameEn) : lang === 'vi' ? (tag.nameVi || tag.nameEn) : tag.nameEn;
+  const label = lang === 'zh' ? (tag.nameZh || tag.nameEn) : lang === 'vi' ? (tag.nameVi || tag.nameEn) : lang === 'th' ? (tag.nameTh || tag.nameEn) : tag.nameEn;
   return (
     <button
       onClick={onClick}

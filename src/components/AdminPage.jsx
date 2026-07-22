@@ -1,1273 +1,1581 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-
-const API = ''; // same origin
-
+import { useState, useEffect } from 'react';
+const API_URL = process.env.API_URL || '';
+const COLORS = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9'];
+function formatNumber(num) {
+  if (!num) return '0';
+  return Number(num).toLocaleString();
+}
+function formatDate(dateStr) {
+  if (!dateStr) return '-';
+  const d = new Date(dateStr);
+  return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+function Toast({ message, type, onClose }) {
+ return (<div style={{
+ position: 'fixed',
+ top: 20,
+ right: 20,
+ padding: '12px 20px',
+ borderRadius: '8px',
+ color: '#fff',
+ fontWeight: 500,
+ zIndex: 9999,
+ boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+ backgroundColor: type === 'success' ? '#10B981' : type === 'error' ? '#EF4444' : '#3B82F6',
+ animation: 'slideIn 0.3s ease-out',
+ }}>
+ {message}
+ <button onClick={onClose} style={{
+ background: 'none',
+ border: 'none',
+ color: '#fff',
+ marginLeft: '12px',
+ cursor: 'pointer',
+ fontSize: '14px',
+ }}>×</button>
+ <style>{`
+ @keyframes slideIn {
+ from { transform: translateX(100%); opacity: 0; }
+ to { transform: translateX(0); opacity: 1; }
+ }
+ `}</style>
+ </div>);
+}
+function Modal({ isOpen, onClose, title, children, size = 'md' }) {
+ if (!isOpen)
+ return null;
+ const sizes = {
+ sm: 'max-width: 400px',
+ md: 'max-width: 600px',
+ lg: 'max-width: 800px',
+ };
+ return (<div style={{
+ position: 'fixed',
+ inset: 0,
+ background: 'rgba(0,0,0,0.5)',
+ display: 'flex',
+ alignItems: 'center',
+ justifyContent: 'center',
+ zIndex: 1000,
+ padding: '20px',
+ }} onClick={onClose}>
+ <div style={{
+ background: '#fff',
+ borderRadius: '12px',
+ width: '100%',
+ maxHeight: '90vh',
+ overflowY: 'auto',
+ boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+ animation: 'modalIn 0.2s ease-out',
+ ...sizes[size],
+ }} onClick={e => e.stopPropagation()}>
+ <div style={{
+ padding: '20px',
+ borderBottom: '1px solid #eee',
+ display: 'flex',
+ alignItems: 'center',
+ justifyContent: 'space-between',
+ }}>
+ <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#1f2937' }}>{title}</h3>
+ <button onClick={onClose} style={{
+ background: 'none',
+ border: 'none',
+ fontSize: '20px',
+ color: '#9ca3af',
+ cursor: 'pointer',
+ padding: '4px',
+ }}>×</button>
+ </div>
+ <div style={{ padding: '20px' }}>
+ {children}
+ </div>
+ </div>
+ <style>{`
+ @keyframes modalIn {
+ from { transform: scale(0.95); opacity: 0; }
+ to { transform: scale(1); opacity: 1; }
+ }
+ `}</style>
+ </div>);
+}
+function FormField({ label, name, type = 'text', value, onChange, error, required = false, placeholder, multiline = false }) {
+ return (<div style={{ marginBottom: '16px' }}>
+ <label style={{
+ display: 'block',
+ marginBottom: '6px',
+ fontWeight: 500,
+ color: '#374151',
+ fontSize: '14px',
+ }}>
+ {label} {required && <span style={{ color: '#ef4444' }}>*</span>}
+ </label>
+ {multiline ? (<textarea name={name} value={value} onChange={onChange} placeholder={placeholder} style={{
+ width: '100%',
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ minHeight: '80px',
+ resize: 'vertical',
+ outline: 'none',
+ transition: 'border-color 0.2s',
+ ...(error && { borderColor: '#ef4444' }),
+ }} onFocus={e => e.target.style.borderColor = '#3b82f6'} onBlur={e => e.target.style.borderColor = error ? '#ef4444' : '#d1d5db'}/>) : (<input type={type} name={name} value={value} onChange={onChange} placeholder={placeholder} required={required} style={{
+ width: '100%',
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ outline: 'none',
+ transition: 'border-color 0.2s',
+ ...(error && { borderColor: '#ef4444' }),
+ }} onFocus={e => e.target.style.borderColor = '#3b82f6'} onBlur={e => e.target.style.borderColor = error ? '#ef4444' : '#d1d5db'}/>)}
+ {error && (<div style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px' }}>{error}</div>)}
+ </div>);
+}
+function ToggleSwitch({ checked, onChange, label }) {
+ return (<label style={{
+ display: 'inline-flex',
+ alignItems: 'center',
+ gap: '8px',
+ cursor: 'pointer',
+ }}>
+ <div style={{
+ width: '44px',
+ height: '24px',
+ background: checked ? '#3b82f6' : '#d1d5db',
+ borderRadius: '12px',
+ position: 'relative',
+ transition: 'background 0.2s',
+ }} onClick={() => onChange(!checked)}>
+ <div style={{
+ width: '20px',
+ height: '20px',
+ background: '#fff',
+ borderRadius: '50%',
+ position: 'absolute',
+ top: '2px',
+ left: checked ? '22px' : '2px',
+ transition: 'left 0.2s',
+ boxShadow: '0 2px 4px rgba(0,0,0,0.15)',
+ }}/>
+ </div>
+ <span style={{ fontSize: '14px', color: '#374151' }}>{label}</span>
+ </label>);
+}
+function ActionButton({ onClick, children, variant = 'primary', size = 'md', danger = false }) {
+ const styles = {
+ primary: { background: '#3b82f6', color: '#fff', hover: '#2563eb' },
+ secondary: { background: '#e5e7eb', color: '#374151', hover: '#d1d5db' },
+ danger: { background: '#ef4444', color: '#fff', hover: '#dc2626' },
+ };
+ const style = danger ? styles.danger : styles[variant];
+ const sizeStyles = {
+ sm: { padding: '6px 12px', fontSize: '12px' },
+ md: { padding: '8px 16px', fontSize: '14px' },
+ lg: { padding: '10px 20px', fontSize: '14px' },
+ };
+ return (<button onClick={onClick} style={{
+ ...style,
+ ...sizeStyles[size],
+ border: 'none',
+ borderRadius: '6px',
+ fontWeight: 500,
+ cursor: 'pointer',
+ transition: 'background 0.2s',
+ }} onMouseEnter={e => e.target.style.background = style.hover} onMouseLeave={e => e.target.style.background = style.background}>
+ {children}
+ </button>);
+}
+function DashboardPanel({ stats }) {
+ const cards = [
+ { label: 'Users', value: formatNumber(stats.users), color: '#3b82f6' },
+ { label: 'Items', value: formatNumber(stats.items), color: '#10b981' },
+ { label: 'Reviews', value: formatNumber(stats.reviews), color: '#f59e0b' },
+ { label: 'Active Items', value: formatNumber(stats.activeItems), color: '#8b5cf6' },
+ { label: 'Sold Items', value: formatNumber(stats.soldItems), color: '#ec4899' },
+ { label: 'Favorites', value: formatNumber(stats.favorites), color: '#ef4444' },
+ ];
+ return (<div>
+ <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', color: '#1f2937' }}>Dashboard</h2>
+ <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px' }}>
+ {cards.map(card => (<div key={card.label} style={{
+ background: '#fff',
+ padding: '20px',
+ borderRadius: '12px',
+ boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+ borderLeft: `4px solid ${card.color}`,
+ }}>
+ <div style={{ fontSize: '13px', color: '#6b7280', marginBottom: '8px' }}>{card.label}</div>
+ <div style={{ fontSize: '24px', fontWeight: 700, color: '#1f2937' }}>{card.value}</div>
+ </div>))}
+ </div>
+ <div style={{ marginTop: '20px', background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
+ <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px', color: '#374151' }}>Today's Stats</h3>
+ <div style={{ display: 'flex', gap: '40px', flexWrap: 'wrap' }}>
+ <div>
+ <div style={{ fontSize: '13px', color: '#6b7280', marginBottom: '4px' }}>Views</div>
+ <div style={{ fontSize: '20px', fontWeight: 600, color: '#3b82f6' }}>{formatNumber(stats.todayViews)}</div>
+ </div>
+ <div>
+ <div style={{ fontSize: '13px', color: '#6b7280', marginBottom: '4px' }}>Posts</div>
+ <div style={{ fontSize: '20px', fontWeight: 600, color: '#10b981' }}>{formatNumber(stats.todayPosts)}</div>
+ </div>
+ </div>
+ </div>
+ </div>);
+}
+function UsersPanel({ onToast }) {
+ const [users, setUsers] = useState([]);
+ const [total, setTotal] = useState(0);
+ const [page, setPage] = useState(1);
+ const [search, setSearch] = useState('');
+ const [bannedFilter, setBannedFilter] = useState('all');
+ const [selectedUser, setSelectedUser] = useState(null);
+ const [showEditModal, setShowEditModal] = useState(false);
+ const [showCreateModal, setShowCreateModal] = useState(false);
+ const [editForm, setEditForm] = useState({});
+ const [createForm, setCreateForm] = useState({});
+ const [formErrors, setFormErrors] = useState({});
+ useEffect(() => {
+ loadUsers();
+ }, [page, search, bannedFilter]);
+ const loadUsers = async () => {
+ try {
+ const bannedParam = bannedFilter === 'all' ? '' : bannedFilter === 'banned';
+ const res = await fetch(`${API_URL}/api/admin/users?page=${page}&search=${encodeURIComponent(search)}&banned=${bannedParam}`);
+ const data = await res.json();
+ setUsers(data.users || []);
+ setTotal(data.total || 0);
+ }
+ catch (e) {
+ onToast('Failed to load users', 'error');
+ }
+ };
+ const validateEmail = (email) => {
+ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+ };
+ const validateForm = (form) => {
+ const errors = {};
+ if (!form.username)
+ errors.username = 'Username is required';
+ if (!form.email)
+ errors.email = 'Email is required';
+ else if (!validateEmail(form.email))
+ errors.email = 'Invalid email format';
+ return errors;
+ };
+ const openEditModal = (user) => {
+ setSelectedUser(user);
+ setEditForm({
+ username: user.username,
+ email: user.email,
+ region: user.region || '',
+ bio: user.bio || '',
+ fb: user.fb || '',
+ line: user.line || '',
+ ig: user.ig || '',
+ tg: user.tg || '',
+ color: user.color,
+ verified: user.verified,
+ banned: user.banned,
+ });
+ setFormErrors({});
+ setShowEditModal(true);
+ };
+ const handleEditSubmit = async (e) => {
+ e.preventDefault();
+ const errors = validateForm(editForm);
+ if (Object.keys(errors).length > 0) {
+ setFormErrors(errors);
+ return;
+ }
+ try {
+ await fetch(`${API_URL}/api/admin/users/${selectedUser.id}`, {
+ method: 'PUT',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(editForm),
+ });
+ setShowEditModal(false);
+ loadUsers();
+ onToast('User updated successfully', 'success');
+ }
+ catch (e) {
+ onToast('Failed to update user', 'error');
+ }
+ };
+ const handleCreateSubmit = async (e) => {
+ e.preventDefault();
+ const errors = validateForm(createForm);
+ if (Object.keys(errors).length > 0) {
+ setFormErrors(errors);
+ return;
+ }
+ try {
+ await fetch(`${API_URL}/api/admin/users`, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(createForm),
+ });
+ setShowCreateModal(false);
+ setCreateForm({});
+ loadUsers();
+ onToast('User created successfully', 'success');
+ }
+ catch (e) {
+ onToast('Failed to create user', 'error');
+ }
+ };
+ const handleBan = async (userId, banned) => {
+ try {
+ await fetch(`${API_URL}/api/admin/users/${userId}/ban`, {
+ method: 'PATCH',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ banned }),
+ });
+ loadUsers();
+ onToast(banned ? 'User banned' : 'User unbanned', 'success');
+ }
+ catch (e) {
+ onToast('Failed to update ban status', 'error');
+ }
+ };
+ const handleDelete = async (userId) => {
+ if (!confirm('Are you sure you want to delete this user?'))
+ return;
+ try {
+ await fetch(`${API_URL}/api/admin/users/${userId}`, { method: 'DELETE' });
+ loadUsers();
+ onToast('User deleted', 'success');
+ }
+ catch (e) {
+ onToast('Failed to delete user', 'error');
+ }
+ };
+ const handleFieldChange = (e, formState, setFormState) => {
+ const { name, value, type, checked } = e.target;
+ setFormState(prev => ({
+ ...prev,
+ [name]: type === 'checkbox' ? checked : value,
+ }));
+ };
+ return (<div>
+ <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+ <div>
+ <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px', color: '#1f2937' }}>Users</h2>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{formatNumber(total)} total users</div>
+ </div>
+ <ActionButton onClick={() => setShowCreateModal(true)} variant="primary" size="md">
+ + Add User
+ </ActionButton>
+ </div>
+ <div style={{ background: '#fff', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+ <div style={{ padding: '16px', borderBottom: '1px solid #eee', display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+ <input type="text" placeholder="Search by username, email, or UID..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} style={{
+ flex: '1',
+ minWidth: '200px',
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ }}/>
+ <select value={bannedFilter} onChange={e => { setBannedFilter(e.target.value); setPage(1); }} style={{
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ backgroundColor: '#fff',
+ cursor: 'pointer',
+ }}>
+ <option value="all">All Users</option>
+ <option value="active">Active</option>
+ <option value="banned">Banned</option>
+ </select>
+ </div>
+ <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+ <thead>
+ <tr style={{ background: '#f9fafb' }}>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>User</th>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Email</th>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Region</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Items</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Verified</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Banned</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Created</th>
+ <th style={{ padding: '12px', textAlign: 'right', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Actions</th>
+ </tr>
+ </thead>
+ <tbody>
+ {users.map(user => (<tr key={user.id} style={{ borderBottom: '1px solid #f3f4f6' }} onMouseEnter={e => e.currentTarget.style.background = '#f9fafb'} onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
+ <td style={{ padding: '12px' }}>
+ <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+ <div style={{
+ width: '36px',
+ height: '36px',
+ borderRadius: '50%',
+ background: COLORS[user.id % COLORS.length],
+ display: 'flex',
+ alignItems: 'center',
+ justifyContent: 'center',
+ color: '#fff',
+ fontWeight: 600,
+ fontSize: '14px',
+ }}>
+ {user.username.charAt(0).toUpperCase()}
+ </div>
+ <div>
+ <div style={{ fontWeight: 500, color: '#1f2937' }}>{user.username}</div>
+ <div style={{ fontSize: '12px', color: '#6b7280' }}>UID: {user.uid}</div>
+ </div>
+ </div>
+ </td>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '14px', color: '#374151' }}>{user.email}</div>
+ </td>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '14px', color: '#6b7280' }}>{user.region || '-'}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <div style={{ fontSize: '14px', fontWeight: 500, color: '#374151' }}>{user.itemCount}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <div style={{
+ width: '20px',
+ height: '20px',
+ borderRadius: '50%',
+ background: user.verified ? '#10b981' : '#d1d5db',
+ display: 'inline-flex',
+ alignItems: 'center',
+ justifyContent: 'center',
+ }}>
+ {user.verified && (<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3">
+ <path d="M5 13l4 4L19 7"/>
+ </svg>)}
+ </div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <ToggleSwitch checked={user.banned} onChange={checked => handleBan(user.id, checked)} label="" />
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{formatDate(user.createdAt)}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'right' }}>
+ <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+ <button onClick={() => openEditModal(user)} style={{
+ padding: '6px 10px',
+ background: '#e5e7eb',
+ border: 'none',
+ borderRadius: '4px',
+ fontSize: '12px',
+ color: '#374151',
+ cursor: 'pointer',
+ transition: 'background 0.2s',
+ }} onMouseEnter={e => e.target.style.background = '#d1d5db'}>Edit</button>
+ <button onClick={() => handleDelete(user.id)} style={{
+ padding: '6px 10px',
+ background: '#fee2e2',
+ border: 'none',
+ borderRadius: '4px',
+ fontSize: '12px',
+ color: '#dc2626',
+ cursor: 'pointer',
+ transition: 'background 0.2s',
+ }} onMouseEnter={e => e.target.style.background = '#fecaca'}>Delete</button>
+ </div>
+ </td>
+ </tr>))}
+ </tbody>
+ </table>
+ {users.length === 0 && (<div style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
+ No users found
+ </div>)}
+ </div>
+ <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'center', gap: '8px' }}>
+ {Array.from({ length: Math.ceil(total / 20) }, (_, i) => i + 1).map(p => (<button key={p} onClick={() => setPage(p)} style={{
+ padding: '8px 12px',
+ border: p === page ? '1px solid #3b82f6' : '1px solid #d1d5db',
+ background: p === page ? '#3b82f6' : '#fff',
+ color: p === page ? '#fff' : '#374151',
+ borderRadius: '4px',
+ cursor: 'pointer',
+ }}>
+ {p}
+ </button>))}
+ </div>
+ <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title={`Edit User: ${selectedUser?.username}`} size="lg">
+ <form onSubmit={handleEditSubmit}>
+ <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+ <FormField label="Username" name="username" value={editForm.username || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)} error={formErrors.username} required/>
+ <FormField label="Email" name="email" value={editForm.email || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)} error={formErrors.email} required/>
+ <FormField label="Region" name="region" value={editForm.region || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)}/>
+ <FormField label="Color" name="color" type="color" value={editForm.color || '#FF6B6B'} onChange={e => handleFieldChange(e, editForm, setEditForm)}/>
+ </div>
+ <FormField label="Bio" name="bio" value={editForm.bio || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)} multiline/>
+ <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+ <FormField label="Facebook" name="fb" placeholder="https://..." value={editForm.fb || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)}/>
+ <FormField label="Line" name="line" placeholder="Line ID" value={editForm.line || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)}/>
+ <FormField label="Instagram" name="ig" placeholder="@username" value={editForm.ig || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)}/>
+ <FormField label="Telegram" name="tg" placeholder="@username" value={editForm.tg || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)}/>
+ </div>
+ <div style={{ display: 'flex', gap: '20px', marginBottom: '20px' }}>
+ <ToggleSwitch checked={editForm.verified || false} onChange={checked => setEditForm(prev => ({ ...prev, verified: checked }))} label="Verified" />
+ <ToggleSwitch checked={editForm.banned || false} onChange={checked => setEditForm(prev => ({ ...prev, banned: checked }))} label="Banned" />
+ </div>
+ <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+ <button type="button" onClick={() => setShowEditModal(false)} style={{
+ padding: '10px 16px',
+ border: '1px solid #d1d5db',
+ background: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Cancel</button>
+ <button type="submit" style={{
+ padding: '10px 16px',
+ border: 'none',
+ background: '#3b82f6',
+ color: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Save Changes</button>
+ </div>
+ </form>
+ </Modal>
+ <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Create New User" size="lg">
+ <form onSubmit={handleCreateSubmit}>
+ <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+ <FormField label="Username" name="username" value={createForm.username || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)} error={formErrors.username} required/>
+ <FormField label="Email" name="email" value={createForm.email || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)} error={formErrors.email} required/>
+ <FormField label="Region" name="region" value={createForm.region || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)}/>
+ <FormField label="Color" name="color" type="color" value={createForm.color || '#FF6B6B'} onChange={e => handleFieldChange(e, createForm, setCreateForm)}/>
+ </div>
+ <FormField label="Bio" name="bio" value={createForm.bio || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)} multiline/>
+ <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+ <FormField label="Facebook" name="fb" placeholder="https://..." value={createForm.fb || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)}/>
+ <FormField label="Line" name="line" placeholder="Line ID" value={createForm.line || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)}/>
+ <FormField label="Instagram" name="ig" placeholder="@username" value={createForm.ig || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)}/>
+ <FormField label="Telegram" name="tg" placeholder="@username" value={createForm.tg || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)}/>
+ </div>
+ <div style={{ display: 'flex', gap: '20px', marginBottom: '20px' }}>
+ <ToggleSwitch checked={createForm.verified || false} onChange={checked => setCreateForm(prev => ({ ...prev, verified: checked }))} label="Verified" />
+ <ToggleSwitch checked={createForm.banned || false} onChange={checked => setCreateForm(prev => ({ ...prev, banned: checked }))} label="Banned" />
+ </div>
+ <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+ <button type="button" onClick={() => setShowCreateModal(false)} style={{
+ padding: '10px 16px',
+ border: '1px solid #d1d5db',
+ background: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Cancel</button>
+ <button type="submit" style={{
+ padding: '10px 16px',
+ border: 'none',
+ background: '#3b82f6',
+ color: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Create User</button>
+ </div>
+ </form>
+ </Modal>
+ </div>);
+}
+function AdminsPanel({ adminRole, onToast }) {
+ const [admins, setAdmins] = useState([]);
+ const [selectedAdmin, setSelectedAdmin] = useState(null);
+ const [showEditModal, setShowEditModal] = useState(false);
+ const [showCreateModal, setShowCreateModal] = useState(false);
+ const [editForm, setEditForm] = useState({});
+ const [createForm, setCreateForm] = useState({});
+ const [formErrors, setFormErrors] = useState({});
+ useEffect(() => {
+ loadAdmins();
+ }, []);
+ const loadAdmins = async () => {
+ try {
+ const res = await fetch(`${API_URL}/api/admin/admins`);
+ const data = await res.json();
+ setAdmins(data.admins || []);
+ }
+ catch (e) {
+ onToast('Failed to load admins', 'error');
+ }
+ };
+ const validateEmail = (email) => {
+ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+ };
+ const validateAdminForm = (form, isCreate = false) => {
+ const errors = {};
+ if (!form.email)
+ errors.email = 'Email is required';
+ else if (!validateEmail(form.email))
+ errors.email = 'Invalid email format';
+ if (isCreate && !form.password)
+ errors.password = 'Password is required';
+ if (isCreate && form.password && form.password.length < 6)
+ errors.password = 'Password must be at least 6 characters';
+ return errors;
+ };
+ const openEditModal = (admin) => {
+ setSelectedAdmin(admin);
+ setEditForm({
+ email: admin.email,
+ role: admin.role,
+ });
+ setFormErrors({});
+ setShowEditModal(true);
+ };
+ const handleEditSubmit = async (e) => {
+ e.preventDefault();
+ const errors = validateAdminForm(editForm);
+ if (Object.keys(errors).length > 0) {
+ setFormErrors(errors);
+ return;
+ }
+ try {
+ await fetch(`${API_URL}/api/admin/admins/${selectedAdmin.id}`, {
+ method: 'PUT',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(editForm),
+ });
+ setShowEditModal(false);
+ loadAdmins();
+ onToast('Admin updated successfully', 'success');
+ }
+ catch (e) {
+ onToast('Failed to update admin', 'error');
+ }
+ };
+ const handleCreateSubmit = async (e) => {
+ e.preventDefault();
+ const errors = validateAdminForm(createForm, true);
+ if (Object.keys(errors).length > 0) {
+ setFormErrors(errors);
+ return;
+ }
+ try {
+ await fetch(`${API_URL}/api/admin/admins`, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(createForm),
+ });
+ setShowCreateModal(false);
+ setCreateForm({});
+ loadAdmins();
+ onToast('Admin created successfully', 'success');
+ }
+ catch (e) {
+ onToast('Failed to create admin', 'error');
+ }
+ };
+ const handleDelete = async (adminId) => {
+ if (!confirm('Are you sure you want to delete this admin?'))
+ return;
+ try {
+ await fetch(`${API_URL}/api/admin/admins/${adminId}`, { method: 'DELETE' });
+ loadAdmins();
+ onToast('Admin deleted', 'success');
+ }
+ catch (e) {
+ onToast('Failed to delete admin', 'error');
+ }
+ };
+ const handleFieldChange = (e, formState, setFormState) => {
+ const { name, value, type, checked } = e.target;
+ setFormState(prev => ({
+ ...prev,
+ [name]: type === 'checkbox' ? checked : value,
+ }));
+ };
+ if (adminRole !== 'super_admin') {
+ return (<div style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
+ Access denied. Only super admins can manage admin accounts.
+ </div>);
+ }
+ return (<div>
+ <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+ <div>
+ <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px', color: '#1f2937' }}>Admin Accounts</h2>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{admins.length} total admins</div>
+ </div>
+ <ActionButton onClick={() => setShowCreateModal(true)} variant="primary" size="md">
+ + Add Admin
+ </ActionButton>
+ </div>
+ <div style={{ background: '#fff', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+ <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+ <thead>
+ <tr style={{ background: '#f9fafb' }}>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Email</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Role</th>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Created At</th>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Last Login</th>
+ <th style={{ padding: '12px', textAlign: 'right', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Actions</th>
+ </tr>
+ </thead>
+ <tbody>
+ {admins.map(admin => (<tr key={admin.id} style={{ borderBottom: '1px solid #f3f4f6' }} onMouseEnter={e => e.currentTarget.style.background = '#f9fafb'} onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '14px', fontWeight: 500, color: '#1f2937' }}>{admin.email}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <span style={{
+ padding: '4px 10px',
+ borderRadius: '20px',
+ fontSize: '12px',
+ fontWeight: 500,
+ background: admin.role === 'super_admin' ? '#fee2e2' : '#dbeafe',
+ color: admin.role === 'super_admin' ? '#dc2626' : '#1d4ed8',
+ }}>
+ {admin.role === 'super_admin' ? 'Super Admin' : 'Admin'}
+ </span>
+ </td>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{formatDate(admin.createdAt)}</div>
+ </td>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{admin.lastLoginAt ? formatDate(admin.lastLoginAt) : 'Never'}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'right' }}>
+ <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+ <button onClick={() => openEditModal(admin)} style={{
+ padding: '6px 10px',
+ background: '#e5e7eb',
+ border: 'none',
+ borderRadius: '4px',
+ fontSize: '12px',
+ color: '#374151',
+ cursor: 'pointer',
+ transition: 'background 0.2s',
+ }} onMouseEnter={e => e.target.style.background = '#d1d5db'}>Edit</button>
+ {admin.role !== 'super_admin' && (<button onClick={() => handleDelete(admin.id)} style={{
+ padding: '6px 10px',
+ background: '#fee2e2',
+ border: 'none',
+ borderRadius: '4px',
+ fontSize: '12px',
+ color: '#dc2626',
+ cursor: 'pointer',
+ transition: 'background 0.2s',
+ }} onMouseEnter={e => e.target.style.background = '#fecaca'}>Delete</button>)}
+ </div>
+ </td>
+ </tr>))}
+ </tbody>
+ </table>
+ </div>
+ <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title={`Edit Admin: ${selectedAdmin?.email}`} size="md">
+ <form onSubmit={handleEditSubmit}>
+ <FormField label="Email" name="email" value={editForm.email || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)} error={formErrors.email} required/>
+ <div style={{ marginBottom: '16px' }}>
+ <label style={{
+ display: 'block',
+ marginBottom: '6px',
+ fontWeight: 500,
+ color: '#374151',
+ fontSize: '14px',
+ }}>Role</label>
+ <select name="role" value={editForm.role || 'admin'} onChange={e => handleFieldChange(e, editForm, setEditForm)} style={{
+ width: '100%',
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ backgroundColor: '#fff',
+ cursor: 'pointer',
+ }}>
+ <option value="admin">Admin</option>
+ <option value="super_admin">Super Admin</option>
+ </select>
+ </div>
+ <div style={{ marginBottom: '20px' }}>
+ <FormField label="New Password (leave empty to keep current)" name="password" type="password" value={editForm.password || ''} onChange={e => handleFieldChange(e, editForm, setEditForm)} error={formErrors.password}/>
+ </div>
+ <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+ <button type="button" onClick={() => setShowEditModal(false)} style={{
+ padding: '10px 16px',
+ border: '1px solid #d1d5db',
+ background: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Cancel</button>
+ <button type="submit" style={{
+ padding: '10px 16px',
+ border: 'none',
+ background: '#3b82f6',
+ color: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Save Changes</button>
+ </div>
+ </form>
+ </Modal>
+ <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Create New Admin" size="md">
+ <form onSubmit={handleCreateSubmit}>
+ <FormField label="Email" name="email" value={createForm.email || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)} error={formErrors.email} required/>
+ <FormField label="Password" name="password" type="password" value={createForm.password || ''} onChange={e => handleFieldChange(e, createForm, setCreateForm)} error={formErrors.password} required/>
+ <div style={{ marginBottom: '16px' }}>
+ <label style={{
+ display: 'block',
+ marginBottom: '6px',
+ fontWeight: 500,
+ color: '#374151',
+ fontSize: '14px',
+ }}>Role</label>
+ <select name="role" value={createForm.role || 'admin'} onChange={e => handleFieldChange(e, createForm, setCreateForm)} style={{
+ width: '100%',
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ backgroundColor: '#fff',
+ cursor: 'pointer',
+ }}>
+ <option value="admin">Admin</option>
+ <option value="super_admin">Super Admin</option>
+ </select>
+ </div>
+ <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+ <button type="button" onClick={() => setShowCreateModal(false)} style={{
+ padding: '10px 16px',
+ border: '1px solid #d1d5db',
+ background: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Cancel</button>
+ <button type="submit" style={{
+ padding: '10px 16px',
+ border: 'none',
+ background: '#3b82f6',
+ color: '#fff',
+ borderRadius: '6px',
+ fontSize: '14px',
+ cursor: 'pointer',
+ }}>Create Admin</button>
+ </div>
+ </form>
+ </Modal>
+ </div>);
+}
+function ItemsPanel({ onToast }) {
+ const [items, setItems] = useState([]);
+ const [total, setTotal] = useState(0);
+ const [page, setPage] = useState(1);
+ const [search, setSearch] = useState('');
+ const [statusFilter, setStatusFilter] = useState('');
+ useEffect(() => {
+ loadItems();
+ }, [page, search, statusFilter]);
+ const loadItems = async () => {
+ try {
+ const res = await fetch(`${API_URL}/api/admin/items?page=${page}&search=${encodeURIComponent(search)}&status=${statusFilter}`);
+ const data = await res.json();
+ setItems(data.items || []);
+ setTotal(data.total || 0);
+ }
+ catch (e) {
+ onToast('Failed to load items', 'error');
+ }
+ };
+ const handleStatusChange = async (itemId, status) => {
+ try {
+ await fetch(`${API_URL}/api/admin/items/${itemId}`, {
+ method: 'PATCH',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ status }),
+ });
+ loadItems();
+ onToast(`Item ${status}`, 'success');
+ }
+ catch (e) {
+ onToast('Failed to update item', 'error');
+ }
+ };
+ const handleDelete = async (itemId) => {
+ if (!confirm('Are you sure you want to delete this item?'))
+ return;
+ try {
+ await fetch(`${API_URL}/api/admin/items/${itemId}`, { method: 'DELETE' });
+ loadItems();
+ onToast('Item deleted', 'success');
+ }
+ catch (e) {
+ onToast('Failed to delete item', 'error');
+ }
+ };
+ return (<div>
+ <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+ <div>
+ <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px', color: '#1f2937' }}>Items</h2>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{formatNumber(total)} total items</div>
+ </div>
+ </div>
+ <div style={{ background: '#fff', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+ <div style={{ padding: '16px', borderBottom: '1px solid #eee', display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+ <input type="text" placeholder="Search by title, PID, seller..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} style={{
+ flex: '1',
+ minWidth: '200px',
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ }}/>
+ <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(1); }} style={{
+ padding: '10px 12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '6px',
+ fontSize: '14px',
+ backgroundColor: '#fff',
+ cursor: 'pointer',
+ }}>
+ <option value="">All Status</option>
+ <option value="active">Active</option>
+ <option value="sold">Sold</option>
+ <option value="delisted">Delisted</option>
+ </select>
+ </div>
+ <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+ <thead>
+ <tr style={{ background: '#f9fafb' }}>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Item</th>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Seller</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Price</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Status</th>
+ <th style={{ padding: '12px', textAlign: 'right', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Actions</th>
+ </tr>
+ </thead>
+ <tbody>
+ {items.map(item => (<tr key={item.id} style={{ borderBottom: '1px solid #f3f4f6' }} onMouseEnter={e => e.currentTarget.style.background = '#f9fafb'} onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
+ <td style={{ padding: '12px' }}>
+ <div>
+ <div style={{ fontWeight: 500, color: '#1f2937' }}>{item.title}</div>
+ <div style={{ fontSize: '12px', color: '#6b7280' }}>PID: {item.pid}</div>
+ </div>
+ </td>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '14px', color: '#374151' }}>{item.sellerName}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <div style={{ fontSize: '14px', fontWeight: 500, color: '#1f2937' }}>{item.price}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <span style={{
+ padding: '4px 10px',
+ borderRadius: '20px',
+ fontSize: '12px',
+ fontWeight: 500,
+ background: item.status === 'active' ? '#d1fae5' : item.status === 'sold' ? '#dbeafe' : '#fef3c7',
+ color: item.status === 'active' ? '#059669' : item.status === 'sold' ? '#1d4ed8' : '#d97706',
+ }}>
+ {item.status}
+ </span>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'right' }}>
+ <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+ <select value={item.status} onChange={e => handleStatusChange(item.id, e.target.value)} style={{
+ padding: '4px 8px',
+ border: '1px solid #d1d5db',
+ borderRadius: '4px',
+ fontSize: '12px',
+ backgroundColor: '#fff',
+ cursor: 'pointer',
+ }}>
+ <option value="active">Active</option>
+ <option value="sold">Sold</option>
+ <option value="delisted">Delisted</option>
+ </select>
+ <button onClick={() => handleDelete(item.id)} style={{
+ padding: '4px 8px',
+ background: '#fee2e2',
+ border: 'none',
+ borderRadius: '4px',
+ fontSize: '12px',
+ color: '#dc2626',
+ cursor: 'pointer',
+ }}>Delete</button>
+ </div>
+ </td>
+ </tr>))}
+ </tbody>
+ </table>
+ {items.length === 0 && (<div style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
+ No items found
+ </div>)}
+ </div>
+ <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'center', gap: '8px' }}>
+ {Array.from({ length: Math.ceil(total / 20) }, (_, i) => i + 1).map(p => (<button key={p} onClick={() => setPage(p)} style={{
+ padding: '8px 12px',
+ border: p === page ? '1px solid #3b82f6' : '1px solid #d1d5db',
+ background: p === page ? '#3b82f6' : '#fff',
+ color: p === page ? '#fff' : '#374151',
+ borderRadius: '4px',
+ cursor: 'pointer',
+ }}>
+ {p}
+ </button>))}
+ </div>
+ </div>);
+}
+function ReviewsPanel({ onToast }) {
+ const [reviews, setReviews] = useState([]);
+ const [total, setTotal] = useState(0);
+ const [page, setPage] = useState(1);
+ useEffect(() => {
+ loadReviews();
+ }, [page]);
+ const loadReviews = async () => {
+ try {
+ const res = await fetch(`${API_URL}/api/admin/reviews?page=${page}`);
+ const data = await res.json();
+ setReviews(data.reviews || []);
+ setTotal(data.total || 0);
+ }
+ catch (e) {
+ onToast('Failed to load reviews', 'error');
+ }
+ };
+ const handleDelete = async (reviewId) => {
+ if (!confirm('Are you sure you want to delete this review?'))
+ return;
+ try {
+ await fetch(`${API_URL}/api/admin/reviews/${reviewId}`, { method: 'DELETE' });
+ loadReviews();
+ onToast('Review deleted', 'success');
+ }
+ catch (e) {
+ onToast('Failed to delete review', 'error');
+ }
+ };
+ return (<div>
+ <div style={{ marginBottom: '20px' }}>
+ <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px', color: '#1f2937' }}>Reviews</h2>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{formatNumber(total)} total reviews</div>
+ </div>
+ <div style={{ background: '#fff', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', overflow: 'hidden' }}>
+ <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+ <thead>
+ <tr style={{ background: '#f9fafb' }}>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Reviewer</th>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Seller</th>
+ <th style={{ padding: '12px', textAlign: 'center', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Rating</th>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Comment</th>
+ <th style={{ padding: '12px', textAlign: 'right', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Actions</th>
+ </tr>
+ </thead>
+ <tbody>
+ {reviews.map(review => (<tr key={review.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '14px', fontWeight: 500, color: '#1f2937' }}>{review.reviewer_name || 'Unknown'}</div>
+ </td>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '14px', color: '#374151' }}>{review.seller_name || 'Unknown'}</div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'center' }}>
+ <div style={{ fontSize: '14px', fontWeight: 500, color: '#f59e0b' }}>
+ {'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}
+ </div>
+ </td>
+ <td style={{ padding: '12px' }}>
+ <div style={{ fontSize: '13px', color: '#6b7280', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+ {review.comment || '-'}
+ </div>
+ </td>
+ <td style={{ padding: '12px', textAlign: 'right' }}>
+ <button onClick={() => handleDelete(review.id)} style={{
+ padding: '6px 10px',
+ background: '#fee2e2',
+ border: 'none',
+ borderRadius: '4px',
+ fontSize: '12px',
+ color: '#dc2626',
+ cursor: 'pointer',
+ }}>Delete</button>
+ </td>
+ </tr>))}
+ </tbody>
+ </table>
+ {reviews.length === 0 && (<div style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
+ No reviews found
+ </div>)}
+ </div>
+ <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'center', gap: '8px' }}>
+ {Array.from({ length: Math.ceil(total / 20) }, (_, i) => i + 1).map(p => (<button key={p} onClick={() => setPage(p)} style={{
+ padding: '8px 12px',
+ border: p === page ? '1px solid #3b82f6' : '1px solid #d1d5db',
+ background: p === page ? '#3b82f6' : '#fff',
+ color: p === page ? '#fff' : '#374151',
+ borderRadius: '4px',
+ cursor: 'pointer',
+ }}>
+ {p}
+ </button>))}
+ </div>
+ </div>);
+}
+function TagsPanel({ onToast }) {
+ const [tags, setTags] = useState([]);
+ const [showCreateModal, setShowCreateModal] = useState(false);
+ const [showEditModal, setShowEditModal] = useState(false);
+ const [selectedTag, setSelectedTag] = useState(null);
+ const [form, setForm] = useState({});
+ const [formErrors, setFormErrors] = useState({});
+ useEffect(() => {
+ loadTags();
+ }, []);
+ const loadTags = async () => {
+ try {
+ const res = await fetch(`${API_URL}/api/admin/tags`);
+ const data = await res.json();
+ setTags(data.tags || []);
+ }
+ catch (e) {
+ onToast('Failed to load tags', 'error');
+ }
+ };
+ const validateTagForm = (tagForm) => {
+ const errors = {};
+ if (!tagForm.slug)
+ errors.slug = 'Slug is required';
+ if (!tagForm.group)
+ errors.group = 'Group is required';
+ if (!tagForm.nameEn)
+ errors.nameEn = 'Name is required';
+ return errors;
+ };
+ const handleCreate = async (e) => {
+ e.preventDefault();
+ const errors = validateTagForm(form);
+ if (Object.keys(errors).length > 0) {
+ setFormErrors(errors);
+ return;
+ }
+ try {
+ await fetch(`${API_URL}/api/admin/tags`, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(form),
+ });
+ setShowCreateModal(false);
+ setForm({});
+ loadTags();
+ onToast('Tag created', 'success');
+ }
+ catch (e) {
+ onToast('Failed to create tag', 'error');
+ }
+ };
+ const handleEdit = async (e) => {
+ e.preventDefault();
+ const errors = validateTagForm(form);
+ if (Object.keys(errors).length > 0) {
+ setFormErrors(errors);
+ return;
+ }
+ try {
+ await fetch(`${API_URL}/api/admin/tags/${selectedTag.slug}`, {
+ method: 'PUT',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(form),
+ });
+ setShowEditModal(false);
+ loadTags();
+ onToast('Tag updated', 'success');
+ }
+ catch (e) {
+ onToast('Failed to update tag', 'error');
+ }
+ };
+ const handleDelete = async (slug) => {
+ if (!confirm('Are you sure you want to delete this tag?'))
+ return;
+ try {
+ await fetch(`${API_URL}/api/admin/tags/${slug}`, { method: 'DELETE' });
+ loadTags();
+ onToast('Tag deleted', 'success');
+ }
+ catch (e) {
+ onToast('Failed to delete tag', 'error');
+ }
+ };
+ const openEditModal = (tag) => {
+ setSelectedTag(tag);
+ setForm({ slug: tag.slug, group: tag.group, nameEn: tag.nameEn, synonyms: tag.synonyms });
+ setFormErrors({});
+ setShowEditModal(true);
+ };
+ return (<div>
+ <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+ <div>
+ <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px', color: '#1f2937' }}>Tags</h2>
+ <div style={{ fontSize: '13px', color: '#6b7280' }}>{tags.length} total tags</div>
+ </div>
+ <ActionButton onClick={() => setShowCreateModal(true)} variant="primary" size="md">
+ + Add Tag
+ </ActionButton>
+ </div>
+ <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+ {tags.map(tag => (<div key={tag.slug} style={{
+ background: '#fff',
+ padding: '12px',
+ borderRadius: '8px',
+ boxShadow: '0 2px 4px rgba(0,0,0,0.04)',
+ minWidth: '200px',
+ borderLeft: `3px solid ${COLORS[tag.slug.charCodeAt(0) % COLORS.length]}`,
+ }}>
+ <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '8px' }}>
+ <div>
+ <div style={{ fontWeight: 600, color: '#1f2937' }}>{tag.nameEn}</div>
+ <div style={{ fontSize: '12px', color: '#6b7280' }}>{tag.slug}</div>
+ </div>
+ <div style={{ display: 'flex', gap: '4px' }}>
+ <button onClick={() => openEditModal(tag)} style={{
+ background: '#e5e7eb',
+ border: 'none',
+ borderRadius: '4px',
+ padding: '4px 8px',
+ fontSize: '11px',
+ cursor: 'pointer',
+ }}>Edit</button>
+ <button onClick={() => handleDelete(tag.slug)} style={{
+ background: '#fee2e2',
+ border: 'none',
+ borderRadius: '4px',
+ padding: '4px 8px',
+ fontSize: '11px',
+ color: '#dc2626',
+ cursor: 'pointer',
+ }}>Del</button>
+ </div>
+ </div>
+ <div style={{ fontSize: '12px', color: '#374151', marginBottom: '4px' }}>Group: {tag.group}</div>
+ {tag.synonyms && tag.synonyms.length > 0 && (<div style={{ fontSize: '12px', color: '#6b7280' }}>
+ Synonyms: {tag.synonyms.join(', ')}
+ </div>)}
+ </div>))}
+ </div>
+ <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Create Tag">
+ <form onSubmit={handleCreate}>
+ <FormField label="Slug" name="slug" value={form.slug || ''} onChange={e => setForm({ ...form, slug: e.target.value })} error={formErrors.slug} required/>
+ <FormField label="Group" name="group" value={form.group || ''} onChange={e => setForm({ ...form, group: e.target.value })} error={formErrors.group} required/>
+ <FormField label="Name (EN)" name="nameEn" value={form.nameEn || ''} onChange={e => setForm({ ...form, nameEn: e.target.value })} error={formErrors.nameEn} required/>
+ <FormField label="Synonyms (comma separated)" name="synonyms" value={form.synonyms?.join(', ') || ''} onChange={e => setForm({ ...form, synonyms: e.target.value.split(',').map(s => s.trim()).filter(s => s) })} />
+ <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+ <button type="button" onClick={() => setShowCreateModal(false)} style={{ padding: '10px 16px', border: '1px solid #d1d5db', background: '#fff', borderRadius: '6px', fontSize: '14px', cursor: 'pointer' }}>Cancel</button>
+ <button type="submit" style={{ padding: '10px 16px', border: 'none', background: '#3b82f6', color: '#fff', borderRadius: '6px', fontSize: '14px', cursor: 'pointer' }}>Create Tag</button>
+ </div>
+ </form>
+ </Modal>
+ <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title="Edit Tag">
+ <form onSubmit={handleEdit}>
+ <FormField label="Slug" name="slug" value={form.slug || ''} onChange={e => setForm({ ...form, slug: e.target.value })} error={formErrors.slug} required/>
+ <FormField label="Group" name="group" value={form.group || ''} onChange={e => setForm({ ...form, group: e.target.value })} error={formErrors.group} required/>
+ <FormField label="Name (EN)" name="nameEn" value={form.nameEn || ''} onChange={e => setForm({ ...form, nameEn: e.target.value })} error={formErrors.nameEn} required/>
+ <FormField label="Synonyms (comma separated)" name="synonyms" value={form.synonyms?.join(', ') || ''} onChange={e => setForm({ ...form, synonyms: e.target.value.split(',').map(s => s.trim()).filter(s => s) })} />
+ <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+ <button type="button" onClick={() => setShowEditModal(false)} style={{ padding: '10px 16px', border: '1px solid #d1d5db', background: '#fff', borderRadius: '6px', fontSize: '14px', cursor: 'pointer' }}>Cancel</button>
+ <button type="submit" style={{ padding: '10px 16px', border: 'none', background: '#3b82f6', color: '#fff', borderRadius: '6px', fontSize: '14px', cursor: 'pointer' }}>Save Changes</button>
+ </div>
+ </form>
+ </Modal>
+ </div>);
+}
+function StatsPanel({ onToast }) {
+ const [usage, setUsage] = useState([]);
+ useEffect(() => {
+ loadUsage();
+ }, []);
+ const loadUsage = async () => {
+ try {
+ const res = await fetch(`${API_URL}/api/admin/usage?days=30`);
+ const data = await res.json();
+ setUsage(data.usage || []);
+ }
+ catch (e) {
+ onToast('Failed to load stats', 'error');
+ }
+ };
+ return (<div>
+ <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', color: '#1f2937' }}>Usage Stats (Last 30 Days)</h2>
+ <div style={{ background: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)' }}>
+ <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+ <thead>
+ <tr style={{ background: '#f9fafb' }}>
+ <th style={{ padding: '12px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Date</th>
+ <th style={{ padding: '12px', textAlign: 'right', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Posts</th>
+ <th style={{ padding: '12px', textAlign: 'right', fontSize: '13px', fontWeight: 600, color: '#374151', borderBottom: '1px solid #eee' }}>Views</th>
+ </tr>
+ </thead>
+ <tbody>
+ {usage.map(row => (<tr key={row.usage_date} style={{ borderBottom: '1px solid #f3f4f6' }}>
+ <td style={{ padding: '10px' }}>
+ <div style={{ fontSize: '14px', color: '#374151' }}>{row.usage_date}</div>
+ </td>
+ <td style={{ padding: '10px', textAlign: 'right' }}>
+ <div style={{ fontSize: '14px', fontWeight: 500, color: '#10b981' }}>{formatNumber(row.posts || 0)}</div>
+ </td>
+ <td style={{ padding: '10px', textAlign: 'right' }}>
+ <div style={{ fontSize: '14px', fontWeight: 500, color: '#3b82f6' }}>{formatNumber(row.views || 0)}</div>
+ </td>
+ </tr>))}
+ </tbody>
+ </table>
+ {usage.length === 0 && (<div style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
+ No usage data found
+ </div>)}
+ </div>
+ </div>);
+}
 function AdminPage() {
-  const [token, setToken] = useState(null); // null = checking, 'loggedIn' = logged in, '' = not logged in
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [loginError, setLoginError] = useState('');
-  const [tab, setTab] = useState('dashboard');
-
-  // Check if already logged in
-  useEffect(() => {
-    fetch('/api/admin/verify', { credentials: 'include' })
-      .then(r => {
-        if (r.ok) return r.json();
-        throw new Error('Not logged in');
-      })
-      .then(d => {
-        setToken('loggedIn');
-        setUsername(d.username);
-      })
-      .catch(() => {
-        setToken('');
-      });
-  }, []);
-
-  // Login
-  const doLogin = async (e) => {
-    e.preventDefault();
-    setLoginError('');
-    try {
-      const r = await fetch(`${API}/api/admin/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ username, password }),
-      });
-      const d = await r.json();
-      if (!r.ok) { setLoginError(d.error); return; }
-      setToken('loggedIn');
-      setUsername(d.username);
-    } catch { setLoginError('Network error'); }
-  };
-
-  const doLogout = async () => {
-    try {
-      await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
-    } catch { /* ignore */ }
-    setToken('');
-    setUsername('');
-  };
-
-  if (token === null) {
-    return <div style={{padding: 40, textAlign: 'center', color: '#888'}}>Loading...</div>;
-  }
-
-  if (!token) {
-    return (
-      <div style={styles.loginPage}>
-        <div style={styles.loginCard}>
-          <h1 style={styles.loginTitle}>FunOshi Admin</h1>
-          <form onSubmit={doLogin} style={styles.form}>
-            <input value={username} onChange={e => setUsername(e.target.value)} placeholder="Username" style={styles.input} autoFocus />
-            <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="Password" style={styles.input} />
-            {loginError && <div style={styles.error}>{loginError}</div>}
-            <button type="submit" style={styles.btn}>Sign In</button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div style={styles.container}>
-      <header style={styles.header}>
-        <span style={styles.brand}>FunOshi Admin</span>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          {TABS.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)} style={{ ...styles.tabBtn, ...(tab === t.id ? styles.tabActive : {}) }}>{t.label}</button>
-          ))}
-          <button onClick={doLogout} style={styles.logoutBtn}>Logout</button>
-        </div>
-      </header>
-      <main style={styles.main}>
-        {tab === 'dashboard' && <Dashboard />}
-        {tab === 'users' && <UsersPanel />}
-        {tab === 'items' && <ItemsPanel />}
-        {tab === 'reviews' && <ReviewsPanel />}
-        {tab === 'history' && <HistoryPanel />}
-        {tab === 'usage' && <UsagePanel />}
-        {tab === 'tags' && <TagsPanel />}
-        {tab === 'ips' && <IpsPanel />}
-      </main>
-    </div>
-  );
+ const [loggedIn, setLoggedIn] = useState(false);
+ const [adminUser, setAdminUser] = useState(null);
+ const [adminRole, setAdminRole] = useState(null);
+ const [activeTab, setActiveTab] = useState('dashboard');
+ const [stats, setStats] = useState({});
+ const [toast, setToast] = useState(null);
+ const [loginForm, setLoginForm] = useState({ email: '', password: '' });
+ const [loginError, setLoginError] = useState('');
+ useEffect(() => {
+ checkAuth();
+ }, []);
+ useEffect(() => {
+ if (loggedIn) {
+ loadStats();
+ }
+ }, [loggedIn]);
+ const checkAuth = async () => {
+ try {
+ const res = await fetch(`${API_URL}/api/admin/verify`);
+ if (res.ok) {
+ const data = await res.json();
+ setLoggedIn(true);
+ setAdminUser(data.email);
+ setAdminRole(data.role);
+ }
+ }
+ catch (e) {
+ setLoggedIn(false);
+ }
+ };
+ const loadStats = async () => {
+ try {
+ const res = await fetch(`${API_URL}/api/admin/stats`);
+ const data = await res.json();
+ setStats(data);
+ }
+ catch (e) {
+ showToast('Failed to load stats', 'error');
+ }
+ };
+ const handleLogin = async (e) => {
+ e.preventDefault();
+ setLoginError('');
+ try {
+ const res = await fetch(`${API_URL}/api/admin/login`, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify(loginForm),
+ });
+ if (res.ok) {
+ const data = await res.json();
+ setLoggedIn(true);
+ setAdminUser(data.email);
+ setAdminRole(data.role);
+ showToast('Login successful', 'success');
+ }
+ else {
+ const error = await res.json();
+ setLoginError(error.error || 'Invalid credentials');
+ }
+ }
+ catch (e) {
+ setLoginError('Failed to login');
+ }
+ };
+ const handleLogout = async () => {
+ try {
+ await fetch(`${API_URL}/api/admin/logout`, { method: 'POST' });
+ setLoggedIn(false);
+ setAdminUser(null);
+ setAdminRole(null);
+ showToast('Logged out', 'success');
+ }
+ catch (e) {
+ showToast('Failed to logout', 'error');
+ }
+ };
+ const showToast = (message, type = 'info') => {
+ setToast({ message, type });
+ setTimeout(() => setToast(null), 3000);
+ };
+ const tabs = [
+ { id: 'dashboard', label: 'Dashboard', icon: '📊' },
+ { id: 'users', label: 'Users', icon: '👥' },
+ { id: 'admins', label: 'Admins', icon: '🔧', superAdminOnly: true },
+ { id: 'items', label: 'Items', icon: '🎯' },
+ { id: 'reviews', label: 'Reviews', icon: '⭐' },
+ { id: 'tags', label: 'Tags', icon: '🏷️' },
+ { id: 'stats', label: 'Stats', icon: '📈' },
+ ];
+ if (!loggedIn) {
+ return (<div style={{
+ minHeight: '100vh',
+ display: 'flex',
+ alignItems: 'center',
+ justifyContent: 'center',
+ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+ padding: '20px',
+ }}>
+ <div style={{
+ background: '#fff',
+ padding: '40px',
+ borderRadius: '16px',
+ boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+ width: '100%',
+ maxWidth: '400px',
+ }}>
+ <div style={{ textAlign: 'center', marginBottom: '30px' }}>
+ <div style={{ fontSize: '48px', marginBottom: '12px' }}>🔧</div>
+ <h1 style={{ fontSize: '24px', fontWeight: 700, margin: 0, color: '#1f2937' }}>Admin Panel</h1>
+ <p style={{ color: '#6b7280', fontSize: '14px' }}>Sign in to manage the system</p>
+ </div>
+ <form onSubmit={handleLogin}>
+ <div style={{ marginBottom: '16px' }}>
+ <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#374151' }}>Email</label>
+ <input type="email" value={loginForm.email} onChange={e => setLoginForm({ ...loginForm, email: e.target.value })} placeholder="admin@example.com" required style={{
+ width: '100%',
+ padding: '12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '8px',
+ fontSize: '14px',
+ outline: 'none',
+ transition: 'border-color 0.2s',
+ }} onFocus={e => e.target.style.borderColor = '#3b82f6'} onBlur={e => e.target.style.borderColor = '#d1d5db'}/>
+ </div>
+ <div style={{ marginBottom: '20px' }}>
+ <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#374151' }}>Password</label>
+ <input type="password" value={loginForm.password} onChange={e => setLoginForm({ ...loginForm, password: e.target.value })} placeholder="Enter password" required style={{
+ width: '100%',
+ padding: '12px',
+ border: '1px solid #d1d5db',
+ borderRadius: '8px',
+ fontSize: '14px',
+ outline: 'none',
+ transition: 'border-color 0.2s',
+ }} onFocus={e => e.target.style.borderColor = '#3b82f6'} onBlur={e => e.target.style.borderColor = '#d1d5db'}/>
+ </div>
+ {loginError && (<div style={{ color: '#ef4444', fontSize: '13px', marginBottom: '16px', textAlign: 'center' }}>{loginError}</div>)}
+ <button type="submit" style={{
+ width: '100%',
+ padding: '14px',
+ background: '#3b82f6',
+ color: '#fff',
+ border: 'none',
+ borderRadius: '8px',
+ fontSize: '16px',
+ fontWeight: 600,
+ cursor: 'pointer',
+ transition: 'background 0.2s',
+ }} onMouseEnter={e => e.target.style.background = '#2563eb'} onMouseLeave={e => e.target.style.background = '#3b82f6'}>
+ Sign In
+ </button>
+ </form>
+ </div>
+ </div>);
+ }
+ return (<div style={{
+ minHeight: '100vh',
+ background: '#f3f4f6',
+ display: 'flex',
+ }}>
+ <aside style={{
+ width: '240px',
+ background: '#1f2937',
+ color: '#fff',
+ padding: '20px 0',
+ position: 'fixed',
+ left: 0,
+ top: 0,
+ bottom: 0,
+ overflowY: 'auto',
+ zIndex: 100,
+ }}>
+ <div style={{ padding: '0 20px 20px', borderBottom: '1px solid #374151' }}>
+ <div style={{ fontSize: '20px', fontWeight: 700 }}>🔧 Admin</div>
+ <div style={{ fontSize: '12px', color: '#9ca3af' }}>Control Panel</div>
+ </div>
+ <nav style={{ marginTop: '20px' }}>
+ {tabs.filter(tab => !tab.superAdminOnly || adminRole === 'super_admin').map(tab => (<button key={tab.id} onClick={() => setActiveTab(tab.id)} style={{
+ width: '100%',
+ padding: '12px 20px',
+ textAlign: 'left',
+ background: activeTab === tab.id ? '#374151' : 'transparent',
+ border: 'none',
+ color: activeTab === tab.id ? '#fff' : '#9ca3af',
+ fontSize: '14px',
+ cursor: 'pointer',
+ display: 'flex',
+ alignItems: 'center',
+ gap: '10px',
+ transition: 'background 0.2s',
+ }} onMouseEnter={e => e.target.style.background = activeTab === tab.id ? '#374151' : '#37415180'}>
+ <span>{tab.icon}</span>
+ <span>{tab.label}</span>
+ {tab.superAdminOnly && (<span style={{ marginLeft: 'auto', fontSize: '10px', background: '#dc2626', padding: '2px 6px', borderRadius: '10px' }}>SA</span>)}
+ </button>))}
+ </nav>
+ <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '20px', borderTop: '1px solid #374151' }}>
+ <div style={{ fontSize: '13px', color: '#9ca3af', marginBottom: '8px' }}>
+ {adminUser}
+ {adminRole === 'super_admin' && (<span style={{ marginLeft: '8px', fontSize: '10px', background: '#dc2626', padding: '2px 6px', borderRadius: '10px' }}>Super Admin</span>)}
+ </div>
+ <button onClick={handleLogout} style={{
+ width: '100%',
+ padding: '10px',
+ background: '#dc2626',
+ color: '#fff',
+ border: 'none',
+ borderRadius: '6px',
+ fontSize: '13px',
+ cursor: 'pointer',
+ }}>
+ Logout
+ </button>
+ </div>
+ </aside>
+ <main style={{
+ flex: 1,
+ marginLeft: '240px',
+ padding: '24px',
+ }}>
+ {toast && (<Toast message={toast.message} type={toast.type} onClose={() => setToast(null)}/>)}
+ {activeTab === 'dashboard' && <DashboardPanel stats={stats}/>}
+ {activeTab === 'users' && <UsersPanel onToast={showToast}/>}
+ {activeTab === 'admins' && <AdminsPanel adminRole={adminRole} onToast={showToast}/>}
+ {activeTab === 'items' && <ItemsPanel onToast={showToast}/>}
+ {activeTab === 'reviews' && <ReviewsPanel onToast={showToast}/>}
+ {activeTab === 'tags' && <TagsPanel onToast={showToast}/>}
+ {activeTab === 'stats' && <StatsPanel onToast={showToast}/>}
+ </main>
+ <style>{`
+ @media (max-width: 768px) {
+ aside {
+ width: 100%;
+ height: auto;
+ position: relative;
+ }
+ main {
+ margin-left: 0;
+ padding: 16px;
+ }
+ }
+ `}</style>
+ </div>);
 }
-
-const TABS = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'users', label: 'Users' },
-  { id: 'items', label: 'Items' },
-  { id: 'reviews', label: 'Reviews' },
-  { id: 'history', label: 'History' },
-  { id: 'usage', label: 'Usage' },
-  { id: 'tags', label: 'Tags' },
-  { id: 'ips', label: 'IPs' },
-];
-
-// ── Dashboard ──
-function Dashboard() {
-  const [stats, setStats] = useState(null);
-  useEffect(() => {
-    fetch('/api/admin/stats', { credentials: 'include' })
-      .then(r => r.json()).then(setStats);
-  }, []);
-
-  if (!stats) return <div>Loading...</div>;
-  const cards = [
-    { label: 'Total Users', value: stats.users, color: '#8b5cf6' },
-    { label: 'Total Items', value: stats.items, color: '#3b82f6' },
-    { label: 'Active Items', value: stats.activeItems, color: '#10b981' },
-    { label: 'Sold Items', value: stats.soldItems, color: '#f59e0b' },
-    { label: 'Delisted Items', value: stats.delistedItems, color: '#6b7280' },
-    { label: 'Reviews', value: stats.reviews, color: '#ec4899' },
-    { label: 'Favorites', value: stats.favorites, color: '#ef4444' },
-    { label: 'Today Views', value: stats.todayViews, color: '#06b6d4' },
-    { label: 'Today Posts', value: stats.todayPosts, color: '#84cc16' },
-  ];
-  return (
-    <div>
-      <h2 style={styles.sectionTitle}>Dashboard</h2>
-      <div style={styles.cardGrid}>
-        {cards.map(c => (
-          <div key={c.label} style={{ ...styles.card, borderTop: `3px solid ${c.color}` }}>
-            <div style={styles.cardValue}>{c.value}</div>
-            <div style={styles.cardLabel}>{c.label}</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ── Users Panel ──
-function UsersPanel() {
-  const [users, setUsers] = useState([]);
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [selected, setSelected] = useState(null);
-  const limit = 20;
-
-  const fetchUsers = useCallback(() => {
-    const p = new URLSearchParams({ page, limit, search });
-    fetch(`/api/admin/users?${p}`, { credentials: 'include' })
-      .then(r => r.json()).then(d => { setUsers(d.users); setTotal(d.total); });
-  }, [page, search]);
-
-  useEffect(() => { fetchUsers(); }, [fetchUsers]);
-
-  const delUser = async (id) => {
-    if (!confirm('Delete this user and all their items?')) return;
-    await fetch(`/api/admin/users/${id}`, { method: 'DELETE', credentials: 'include' });
-    fetchUsers();
-  };
-
-  return (
-    <div>
-      <h2 style={styles.sectionTitle}>Users ({total})</h2>
-      <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
-        <input placeholder="Search users..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} style={styles.searchInput} />
-      </div>
-      <Table>
-        <thead><tr>
-          <Th>ID</Th><Th>UID</Th><Th>Username</Th><Th>Email</Th><Th>Region</Th><Th>Items</Th><Th>Rating</Th><Th>Created</Th><Th>Actions</Th>
-        </tr></thead>
-        <tbody>
-          {users.map(u => (
-            <tr key={u.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(selected?.id === u.id ? null : u)}>
-              <Td>{u.id}</Td><Td style={{ fontFamily: 'monospace', fontSize: 12 }}>{u.uid}</Td>
-              <Td style={{ fontWeight: 700 }}>{u.username}</Td><Td style={{ fontSize: 12 }}>{u.email}</Td>
-              <Td>{u.region}</Td><Td>{u.itemCount}</Td>
-              <Td>{u.rating ? `${u.rating} (${u.reviewCount})` : '-'}</Td>
-              <Td style={{ fontSize: 11 }}>{u.createdAt?.slice(0, 10)}</Td>
-              <Td>
-                <button onClick={e => { e.stopPropagation(); delUser(u.id); }} style={styles.dangerBtn}>Del</button>
-              </Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      {selected && <UserDetail user={selected} />}
-      <Pagination page={page} total={total} limit={limit} onPage={setPage} />
-    </div>
-  );
-}
-
-function UserDetail({ user }) {
-  const [verified, setVerified] = useState(user.verified || false);
-  const [updating, setUpdating] = useState(false);
-
-  // Sync verified state when user prop changes
-  useEffect(() => {
-    setVerified(user.verified || false);
-  }, [user.verified]);
-
-  const toggleVerified = async () => {
-    setUpdating(true);
-    try {
-      const res = await fetch(`/api/admin/users/${user.id}/verified`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ verified: !verified }),
-      });
-      if (res.ok) {
-        setVerified(!verified);
-      }
-    } catch (e) {
-      console.error('Failed to update verified:', e);
-    } finally {
-      setUpdating(false);
-    }
-  };
-
-  return (
-    <div style={{ ...styles.card, marginTop: 16, padding: 20 }}>
-      <h3 style={{ margin: '0 0 12px 0' }}>{user.username} Details</h3>
-      <div style={styles.detailGrid}>
-        <div><b>ID:</b> {user.id}</div>
-        <div><b>UID:</b> {user.uid}</div>
-        <div><b>Email:</b> {user.email}</div>
-        <div><b>Region:</b> {user.region || '-'}</div>
-        <div><b>Bio:</b> {user.bio || '-'}</div>
-        <div><b>Verified:</b> 
-          <button 
-            onClick={toggleVerified} 
-            disabled={updating}
-            style={{
-              ...styles.actionBtn,
-              background: verified ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
-              color: verified ? '#22c55e' : '#ef4444',
-              border: `1px solid ${verified ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`,
-            }}
-          >
-            {verified ? 'Yes' : 'No'} {updating ? '...' : ''}
-          </button>
-        </div>
-        <div><b>Rating:</b> {user.rating} ({user.reviewCount} reviews)</div>
-        <div><b>Items:</b> {user.itemCount}</div>
-        <div><b>FB:</b> {user.fb || '-'}</div>
-        <div><b>Line:</b> {user.line || '-'}</div>
-        <div><b>IG:</b> {user.ig || '-'}</div>
-        <div><b>TG:</b> {user.tg || '-'}</div>
-        <div><b>Created:</b> {user.createdAt}</div>
-      </div>
-    </div>
-  );
-}
-
-// ── Items Panel ──
-function ItemsPanel({ token }) {
-  const [items, setItems] = useState([]);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const limit = 20;
-
-  const fetchItems = useCallback(() => {
-    const p = new URLSearchParams({ page, limit, search, status });
-    fetch(`/api/admin/items?${p}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => { setItems(d.items); setTotal(d.total); });
-  }, [token, page, search, status]);
-
-  useEffect(() => { fetchItems(); }, [fetchItems]);
-
-  const updateStatus = async (id, s) => {
-    await fetch(`/api/admin/items/${id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ status: s }),
-    });
-    fetchItems();
-  };
-
-  const delItem = async (id) => {
-    if (!confirm('Delete this item?')) return;
-    await fetch(`/api/admin/items/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-    fetchItems();
-  };
-
-  const statusColors = { active: '#10b981', sold: '#f59e0b', delisted: '#6b7280' };
-
-  return (
-    <div>
-      <h2 style={styles.sectionTitle}>Items ({total})</h2>
-      <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-        <input placeholder="Search items..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} style={styles.searchInput} />
-        <select value={status} onChange={e => { setStatus(e.target.value); setPage(1); }} style={styles.select}>
-          <option value="">All Status</option>
-          <option value="active">Active</option>
-          <option value="sold">Sold</option>
-          <option value="delisted">Delisted</option>
-        </select>
-      </div>
-      <div style={{ overflowX: 'auto' }}>
-      <Table>
-        <thead><tr>
-          <Th>ID</Th><Th>PID</Th><Th>Title</Th><Th>Type</Th><Th>Price</Th><Th>Seller</Th><Th>Status</Th><Th>Images</Th><Th>Created</Th><Th>Actions</Th>
-        </tr></thead>
-        <tbody>
-          {items.map(i => (
-            <tr key={i.id}>
-              <Td>{i.id}</Td><Td style={{ fontFamily: 'monospace', fontSize: 11 }}>{i.pid}</Td>
-              <Td style={{ fontWeight: 700, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.title}</Td>
-              <Td>{i.type}</Td><Td style={{ fontWeight: 700 }}>{i.price}</Td>
-              <Td style={{ fontSize: 12 }}>{i.sellerName} ({i.sellerUid})</Td>
-              <Td><span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 11, fontWeight: 700, background: statusColors[i.status] + '22', color: statusColors[i.status], border: `1px solid ${statusColors[i.status]}44` }}>{i.status}</span></Td>
-              <Td>{i.images?.length || 0} pics</Td>
-              <Td style={{ fontSize: 11 }}>{i.createdAt?.slice(0, 10)}</Td>
-              <Td>
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  <select onChange={e => updateStatus(i.id, e.target.value)} value={i.status} style={{ fontSize: 11, padding: '2px 4px', borderRadius: 4, border: '1px solid #333', background: '#1a1a2e', color: '#e0e0e0' }}>
-                    <option value="active">Active</option>
-                    <option value="sold">Sold</option>
-                    <option value="delisted">Delisted</option>
-                  </select>
-                  <button onClick={() => delItem(i.id)} style={styles.dangerBtn}>Del</button>
-                </div>
-              </Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      </div>
-      <Pagination page={page} total={total} limit={limit} onPage={setPage} />
-    </div>
-  );
-}
-
-// ── Reviews Panel ──
-function ReviewsPanel({ token }) {
-  const [reviews, setReviews] = useState([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const limit = 20;
-
-  const fetchReviews = useCallback(() => {
-    fetch(`/api/admin/reviews?page=${page}&limit=${limit}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => { setReviews(d.reviews); setTotal(d.total); });
-  }, [token, page]);
-
-  useEffect(() => { fetchReviews(); }, [fetchReviews]);
-
-  const delReview = async (id) => {
-    if (!confirm('Delete this review?')) return;
-    await fetch(`/api/admin/reviews/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-    fetchReviews();
-  };
-
-  return (
-    <div>
-      <h2 style={styles.sectionTitle}>Reviews ({total})</h2>
-      <Table>
-        <thead><tr>
-          <Th>ID</Th><Th>Seller</Th><Th>Reviewer</Th><Th>Rating</Th><Th>Comment</Th><Th>Date</Th><Th>Actions</Th>
-        </tr></thead>
-        <tbody>
-          {reviews.map(r => (
-            <tr key={r.id}>
-              <Td>{r.id}</Td><Td>{r.seller_name}</Td><Td>{r.reviewer_name}</Td>
-              <Td>{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</Td>
-              <Td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.comment}</Td>
-              <Td style={{ fontSize: 11 }}>{r.created_at?.slice(0, 10)}</Td>
-              <Td><button onClick={() => delReview(r.id)} style={styles.dangerBtn}>Del</button></Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      <Pagination page={page} total={total} limit={limit} onPage={setPage} />
-    </div>
-  );
-}
-
-// ── History Panel ──
-function HistoryPanel({ token }) {
-  const [tab, setTab] = useState('price');
-  const [data, setData] = useState([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const limit = 50;
-
-  useEffect(() => {
-    const ep = tab === 'price' ? 'price-history' : 'edit-history';
-    fetch(`/api/admin/${ep}?page=${page}&limit=${limit}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => { setData(d.history); setTotal(d.total); });
-  }, [token, tab, page]);
-
-  return (
-    <div>
-      <h2 style={styles.sectionTitle}>History ({total})</h2>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        {['price', 'edit'].map(t => (
-          <button key={t} onClick={() => { setTab(t); setPage(1); }} style={{ ...styles.tabBtn, ...(tab === t ? styles.tabActive : {}) }}>
-            {t === 'price' ? 'Price History' : 'Edit History'}
-          </button>
-        ))}
-      </div>
-      <div style={{ overflowX: 'auto' }}>
-      <Table>
-        <thead><tr>
-          <Th>ID</Th><Th>Item</Th>
-          {tab === 'price' ? <><Th>Old Price</Th><Th>New Price</Th></> : <><Th>Field</Th><Th>Old Value</Th><Th>New Value</Th></>}
-          <Th>Date</Th>
-        </tr></thead>
-        <tbody>
-          {data.map(h => (
-            <tr key={h.id}>
-              <Td>{h.id}</Td>
-              <Td style={{ fontSize: 12 }}>{h.item_title} <span style={{ color: '#888', fontFamily: 'monospace' }}>{h.item_pid}</span></Td>
-              {tab === 'price' ? (
-                <><Td style={{ textDecoration: 'line-through', color: '#888' }}>{h.old_price}</Td><Td style={{ fontWeight: 700, color: '#10b981' }}>{h.new_price}</Td></>
-              ) : (
-                <><Td>{h.field_name}</Td><Td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.old_value}</Td><Td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.new_value}</Td></>
-              )}
-              <Td style={{ fontSize: 11 }}>{h.changed_at?.slice(0, 16)}</Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      </div>
-      <Pagination page={page} total={total} limit={limit} onPage={setPage} />
-    </div>
-  );
-}
-
-// ── Usage Panel ──
-function UsagePanel({ token }) {
-  const [usage, setUsage] = useState([]);
-  const [days, setDays] = useState(30);
-  useEffect(() => {
-    fetch(`/api/admin/usage?days=${days}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => setUsage(d.usage));
-  }, [token, days]);
-
-  const maxViews = Math.max(...usage.map(u => u.views), 1);
-  const maxPosts = Math.max(...usage.map(u => u.posts), 1);
-
-  return (
-    <div>
-      <h2 style={styles.sectionTitle}>Daily Usage</h2>
-      <div style={{ marginBottom: 16 }}>
-        <select value={days} onChange={e => setDays(Number(e.target.value))} style={styles.select}>
-          <option value={7}>Last 7 days</option>
-          <option value={30}>Last 30 days</option>
-          <option value={90}>Last 90 days</option>
-        </select>
-      </div>
-      <div style={{ overflowX: 'auto' }}>
-      <Table>
-        <thead><tr>
-          <Th>Date</Th><Th>Views</Th><Th>Posts</Th>
-        </tr></thead>
-        <tbody>
-          {usage.map(u => (
-            <tr key={u.usage_date}>
-              <Td>{u.usage_date}</Td>
-              <Td>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ flex: 1, height: 6, background: '#222', borderRadius: 3, overflow: 'hidden' }}>
-                    <div style={{ width: `${(u.views / maxViews) * 100}%`, height: '100%', background: '#06b6d4', borderRadius: 3 }} />
-                  </div>
-                  <span style={{ fontSize: 12, minWidth: 30 }}>{u.views}</span>
-                </div>
-              </Td>
-              <Td>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ flex: 1, height: 6, background: '#222', borderRadius: 3, overflow: 'hidden' }}>
-                    <div style={{ width: `${(u.posts / maxPosts) * 100}%`, height: '100%', background: '#84cc16', borderRadius: 3 }} />
-                  </div>
-                  <span style={{ fontSize: 12, minWidth: 30 }}>{u.posts}</span>
-                </div>
-              </Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      </div>
-    </div>
-  );
-}
-
-// ── IPs Panel ──
-function IpsPanel({ token }) {
-  const [ips, setIps] = useState([]);
-  const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState({});
-  const [editing, setEditing] = useState(null); // slug being edited, or 'new'
-  const [newRow, setNewRow] = useState({ slug: '', domain: '', nameEn: '', nameZh: '', nameVi: '', aliases: '' });
-  const [editRow, setEditRow] = useState({ slug: '', domain: '', nameEn: '', nameZh: '', nameVi: '', aliases: '' });
-  const [charForm, setCharForm] = useState({ slug: '', nameEn: '', nameZh: '', nameVi: '', aliases: '' });
-  const [showCharForm, setShowCharForm] = useState(null);
-  const [editChar, setEditChar] = useState(null);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const fetchIps = useCallback(() => {
-    fetch('/api/admin/ips', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => setIps(d.ips || []));
-  }, [token]);
-
-  useEffect(() => { fetchIps(); }, []);
-
-  const DOMAINS = [
-    { key: 'kpop', label: 'K-Pop', color: '#ec4899' },
-    { key: 'vpop', label: 'V-Pop', color: '#f59e0b' },
-    { key: 'anime', label: 'Anime', color: '#3b82f6' },
-    { key: 'game', label: 'Game', color: '#10b981' },
-    { key: 'vtuber', label: 'VTuber', color: '#8b5cf6' },
-  ];
-  const domainMap = Object.fromEntries(DOMAINS.map(d => [d.key, d]));
-
-  const q = query.toLowerCase().trim();
-  const filtered = !q ? ips : ips.filter(ip =>
-    ip.slug.toLowerCase().includes(q) ||
-    ip.nameEn.toLowerCase().includes(q) ||
-    (ip.nameZh || '').toLowerCase().includes(q) ||
-    (ip.nameVi || '').toLowerCase().includes(q) ||
-    (ip.aliases || []).some(a => a.toLowerCase().includes(q))
-  );
-
-  const toggleChars = (slug) => setExpanded(p => ({ ...p, [slug]: !p[slug] }));
-
-  const startNew = () => {
-    setEditing('new');
-    setNewRow({ slug: '', domain: '', nameEn: '', nameZh: '', nameVi: '', aliases: '' });
-    setError('');
-  };
-
-  const startEdit = (ip) => {
-    setEditing(ip.slug);
-    setEditRow({ slug: ip.slug, domain: ip.domain, nameEn: ip.nameEn, nameZh: ip.nameZh, nameVi: ip.nameVi, aliases: (ip.aliases || []).join(', ') });
-    setError('');
-  };
-
-  const cancelEdit = () => { setEditing(null); setError(''); };
-
-  const saveNew = async () => {
-    if (!newRow.slug || !newRow.nameEn) { setError('Slug and Name EN are required'); return; }
-    setSaving(true);
-    const aliasesArr = newRow.aliases.split(',').map(s => s.trim()).filter(Boolean);
-    try {
-      const r = await fetch('/api/admin/ips', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ slug: newRow.slug, domain: newRow.domain, nameEn: newRow.nameEn, nameZh: newRow.nameZh, nameVi: newRow.nameVi, aliases: aliasesArr }),
-      });
-      const d = await r.json();
-      if (!r.ok) { setError(d.error); setSaving(false); return; }
-      setEditing(null); fetchIps();
-    } catch { setError('Network error'); }
-    setSaving(false);
-  };
-
-  const saveEdit = async () => {
-    if (!editRow.nameEn) { setError('Name EN is required'); return; }
-    setSaving(true);
-    const aliasesArr = editRow.aliases.split(',').map(s => s.trim()).filter(Boolean);
-    try {
-      const r = await fetch(`/api/admin/ips/${encodeURIComponent(editing)}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ domain: editRow.domain, nameEn: editRow.nameEn, nameZh: editRow.nameZh, nameVi: editRow.nameVi, aliases: aliasesArr, newSlug: editRow.slug !== editing ? editRow.slug : undefined }),
-      });
-      const d = await r.json();
-      if (!r.ok) { setError(d.error); setSaving(false); return; }
-      setEditing(null); fetchIps();
-    } catch { setError('Network error'); }
-    setSaving(false);
-  };
-
-  const deleteIp = async (slug) => {
-    if (!confirm(`Delete IP "${slug}" and all its characters?`)) return;
-    await fetch(`/api/admin/ips/${encodeURIComponent(slug)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-    fetchIps();
-  };
-
-  const resetCharForm = () => { setCharForm({ slug: '', nameEn: '', nameZh: '', nameVi: '', aliases: '' }); setEditChar(null); setError(''); };
-
-  const saveChar = async (e) => {
-    e.preventDefault();
-    setError('');
-    const ipSlug = showCharForm;
-    const aliasesArr = charForm.aliases.split(',').map(s => s.trim()).filter(Boolean);
-    const payload = { nameEn: charForm.nameEn, nameZh: charForm.nameZh, nameVi: charForm.nameVi, aliases: aliasesArr };
-    try {
-      let r;
-      if (editChar) {
-        payload.newSlug = charForm.slug !== editChar.slug ? charForm.slug : undefined;
-        r = await fetch(`/api/admin/ips/${encodeURIComponent(ipSlug)}/characters/${encodeURIComponent(editChar.slug)}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(payload),
-        });
-      } else {
-        payload.slug = charForm.slug;
-        r = await fetch(`/api/admin/ips/${encodeURIComponent(ipSlug)}/characters`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(payload),
-        });
-      }
-      const d = await r.json();
-      if (!r.ok) { setError(d.error); return; }
-      setShowCharForm(null); resetCharForm(); fetchIps();
-    } catch { setError('Network error'); }
-  };
-
-  const deleteChar = async (ipSlug, charSlug) => {
-    if (!confirm(`Delete character "${charSlug}"?`)) return;
-    await fetch(`/api/admin/ips/${encodeURIComponent(ipSlug)}/characters/${encodeURIComponent(charSlug)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-    fetchIps();
-  };
-
-  const tdStyle = { padding: '8px 10px', verticalAlign: 'middle', fontSize: 12 };
-  const inputSmall = {
-    padding: '5px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.1)',
-    background: 'rgba(255,255,255,0.04)', color: '#fff', fontSize: 12, width: '100%', boxSizing: 'border-box', outline: 'none',
-  };
-  const selectSmall = { ...inputSmall, cursor: 'pointer' };
-
-  const handleNewRowKey = (e) => {
-    if (e.key === 'Enter' && e.ctrlKey) saveNew();
-  };
-
-  return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-        <h2 style={{ ...styles.sectionTitle, marginBottom: 0, flex: 1 }}>IPs / Works ({ips.length})</h2>
-        <div style={{ position: 'relative' }}>
-          <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#666', fontSize: 12, zIndex: 1 }}>&#128269;</span>
-          <input value={query} onChange={e => setQuery(e.target.value)}
-            placeholder="Filter..."
-            style={{ padding: '7px 12px 7px 28px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.04)', color: '#fff', fontSize: 12, width: 180, outline: 'none' }}
-          />
-        </div>
-      </div>
-
-      {/* Domain suggestions */}
-      <datalist id="domain-list-edit">
-        {DOMAINS.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
-      </datalist>
-      <datalist id="domain-list-new">
-        {DOMAINS.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
-      </datalist>
-
-      {/* ── Table ── */}
-      <div style={{ overflowX: 'auto' }}>
-        <table style={{
-          width: '100%', borderCollapse: 'collapse', fontSize: 12,
-          background: 'rgba(255,255,255,0.02)', borderRadius: 12, overflow: 'hidden',
-        }}>
-          <thead>
-            <tr style={{
-              background: 'rgba(255,255,255,0.04)', borderBottom: '1px solid rgba(255,255,255,0.08)',
-              position: 'sticky', top: 0, zIndex: 1,
-            }}>
-              <th style={{ ...tdStyle, width: 90, textAlign: 'left', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Domain</th>
-              <th style={{ ...tdStyle, width: 120, textAlign: 'left', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Slug</th>
-              <th style={{ ...tdStyle, width: 130, textAlign: 'left', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Name EN</th>
-              <th style={{ ...tdStyle, width: 100, textAlign: 'left', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Name ZH</th>
-              <th style={{ ...tdStyle, width: 100, textAlign: 'left', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Name VI</th>
-              <th style={{ ...tdStyle, textAlign: 'left', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Aliases</th>
-              <th style={{ ...tdStyle, width: 60, textAlign: 'center', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Chars</th>
-              <th style={{ ...tdStyle, width: 100, textAlign: 'center', color: '#888', fontWeight: 700, fontSize: 10, textTransform: 'uppercase' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map(ip => {
-              const isOpen = expanded[ip.slug] || false;
-              const isEditing = editing === ip.slug;
-              const row = isEditing ? editRow : ip;
-              const dInfo = domainMap[ip.domain];
-              return (
-                <React.Fragment key={ip.slug}>
-                  <tr style={{
-                    borderBottom: '1px solid rgba(255,255,255,0.03)',
-                    background: isEditing ? 'rgba(139,92,246,0.06)' : 'transparent',
-                  }}>
-                    {/* Domain */}
-                    <td style={tdStyle}>
-                      {isEditing ? (
-                        <input value={editRow.domain} onChange={e => setEditRow({ ...editRow, domain: e.target.value })} style={inputSmall} placeholder="key" list="domain-list-edit" />
-                      ) : (
-                        dInfo ? <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, fontWeight: 700, background: `${dInfo.color}18`, color: dInfo.color }}>{dInfo.label}</span> : (ip.domain ? <code style={{ fontSize: 10, color: '#888' }}>{ip.domain}</code> : <span style={{ color: '#555' }}>--</span>)
-                      )}
-                    </td>
-                    {/* Slug */}
-                    <td style={tdStyle}>
-                      {isEditing ? (
-                        <input value={editRow.slug} onChange={e => setEditRow({ ...editRow, slug: e.target.value })} style={inputSmall} placeholder="slug" />
-                      ) : (
-                        <code style={{ fontSize: 11, color: '#888', background: 'rgba(255,255,255,0.03)', padding: '2px 6px', borderRadius: 4 }}>{ip.slug}</code>
-                      )}
-                    </td>
-                    {/* Name EN */}
-                    <td style={tdStyle}>
-                      {isEditing ? (
-                        <input value={editRow.nameEn} onChange={e => setEditRow({ ...editRow, nameEn: e.target.value })} style={inputSmall} placeholder="required" />
-                      ) : (
-                        <span style={{ color: '#fff', fontWeight: 600 }}>{ip.nameEn}</span>
-                      )}
-                    </td>
-                    {/* Name ZH */}
-                    <td style={tdStyle}>
-                      {isEditing ? (
-                        <input value={editRow.nameZh} onChange={e => setEditRow({ ...editRow, nameZh: e.target.value })} style={inputSmall} placeholder="optional" />
-                      ) : (
-                        <span style={{ color: ip.nameZh ? '#ccc' : '#444' }}>{ip.nameZh || '--'}</span>
-                      )}
-                    </td>
-                    {/* Name VI */}
-                    <td style={tdStyle}>
-                      {isEditing ? (
-                        <input value={editRow.nameVi} onChange={e => setEditRow({ ...editRow, nameVi: e.target.value })} style={inputSmall} placeholder="optional" />
-                      ) : (
-                        <span style={{ color: ip.nameVi ? '#ccc' : '#444' }}>{ip.nameVi || '--'}</span>
-                      )}
-                    </td>
-                    {/* Aliases */}
-                    <td style={tdStyle}>
-                      {isEditing ? (
-                        <input value={editRow.aliases} onChange={e => setEditRow({ ...editRow, aliases: e.target.value })} style={inputSmall} placeholder="comma, separated" />
-                      ) : (
-                        <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
-                          {(ip.aliases || []).length === 0 ? (
-                            <span style={{ color: '#444' }}>--</span>
-                          ) : (
-                            (ip.aliases || []).map((a, i) => (
-                              <span key={i} style={{ fontSize: 10, color: '#aaa', background: 'rgba(139,92,246,0.06)', padding: '1px 6px', borderRadius: 99 }}>{a}</span>
-                            ))
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    {/* Characters count */}
-                    <td style={{ ...tdStyle, textAlign: 'center' }}>
-                      <button onClick={() => toggleChars(ip.slug)} style={{
-                        padding: '2px 10px', borderRadius: 99, border: '1px solid rgba(255,255,255,0.08)',
-                        background: isOpen ? 'rgba(255,255,255,0.06)' : 'transparent',
-                        color: isOpen ? '#fff' : '#888', fontSize: 11, cursor: 'pointer', fontWeight: 600,
-                      }}>
-                        {ip.characters.length}
-                      </button>
-                    </td>
-                    {/* Actions */}
-                    <td style={{ ...tdStyle, textAlign: 'center' }}>
-                      <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
-                        {isEditing ? (
-                          <>
-                            <button onClick={saveEdit} disabled={saving} style={{
-                              padding: '4px 10px', borderRadius: 5, border: 'none', background: '#7c3aed', color: '#fff', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-                            }}>{saving ? '...' : 'Save'}</button>
-                            <button onClick={cancelEdit} style={{
-                              padding: '4px 10px', borderRadius: 5, border: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: '#888', fontSize: 11, cursor: 'pointer',
-                            }}>Cancel</button>
-                          </>
-                        ) : (
-                          <>
-                            <button onClick={() => startEdit(ip)} style={{
-                              padding: '4px 10px', borderRadius: 5, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)', color: '#aaa', fontSize: 11, cursor: 'pointer',
-                            }}>Edit</button>
-                            <button onClick={() => deleteIp(ip.slug)} style={{ ...styles.dangerBtn, padding: '4px 8px', fontSize: 11 }}>Del</button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-
-                  {/* Characters sub-rows */}
-                  {isOpen && (
-                    <tr>
-                      <td colSpan={8} style={{ padding: '0 10px 10px 20px', background: 'rgba(255,255,255,0.01)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0 4px' }}>
-                          <span style={{ fontSize: 11, color: '#888', fontWeight: 600 }}>Characters</span>
-                          <button onClick={() => { resetCharForm(); setShowCharForm(ip.slug); }}
-                            style={{ padding: '3px 10px', borderRadius: 5, border: '1px solid rgba(16,185,129,0.3)', background: 'rgba(16,185,129,0.08)', color: '#10b981', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
-                            + Add
-                          </button>
-                        </div>
-                        {ip.characters.length === 0 ? (
-                          <div style={{ color: '#555', fontSize: 11, padding: '6px 0' }}>No characters yet.</div>
-                        ) : (
-                          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                            <thead>
-                              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                                <th style={{ ...tdStyle, fontSize: 10, color: '#666', width: 120 }}>Slug</th>
-                                <th style={{ ...tdStyle, fontSize: 10, color: '#666', width: 120 }}>Name EN</th>
-                                <th style={{ ...tdStyle, fontSize: 10, color: '#666', width: 100 }}>Name ZH</th>
-                                <th style={{ ...tdStyle, fontSize: 10, color: '#666', width: 100 }}>Name VI</th>
-                                <th style={{ ...tdStyle, fontSize: 10, color: '#666' }}>Aliases</th>
-                                <th style={{ ...tdStyle, fontSize: 10, color: '#666', width: 80, textAlign: 'center' }}>Actions</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {ip.characters.map(ch => (
-                                <tr key={ch.slug} style={{ borderBottom: '1px solid rgba(255,255,255,0.01)' }}>
-                                  <td style={tdStyle}><code style={{ fontSize: 10, color: '#888', background: 'rgba(255,255,255,0.02)', padding: '2px 5px', borderRadius: 3 }}>{ch.slug}</code></td>
-                                  <td style={tdStyle}><span style={{ color: '#ddd', fontWeight: 600 }}>{ch.nameEn}</span></td>
-                                  <td style={tdStyle}><span style={{ color: ch.nameZh ? '#bbb' : '#444' }}>{ch.nameZh || '--'}</span></td>
-                                  <td style={tdStyle}><span style={{ color: ch.nameVi ? '#bbb' : '#444' }}>{ch.nameVi || '--'}</span></td>
-                                  <td style={tdStyle}>
-                                    <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
-                                      {(ch.aliases || []).length === 0 ? <span style={{ color: '#444' }}>--</span> : (ch.aliases || []).map((a, i) => (
-                                        <span key={i} style={{ fontSize: 9, color: '#888', background: 'rgba(139,92,246,0.05)', padding: '1px 5px', borderRadius: 99 }}>{a}</span>
-                                      ))}
-                                    </div>
-                                  </td>
-                                  <td style={{ ...tdStyle, textAlign: 'center' }}>
-                                    <div style={{ display: 'flex', gap: 3, justifyContent: 'center' }}>
-                                      <button onClick={() => { setEditChar({ slug: ch.slug, ipSlug: ip.slug, ...ch }); setCharForm({ slug: ch.slug, nameEn: ch.nameEn, nameZh: ch.nameZh, nameVi: ch.nameVi, aliases: (ch.aliases || []).join(', ') }); setShowCharForm(ip.slug); }}
-                                        style={{ padding: '2px 8px', borderRadius: 4, border: '1px solid rgba(255,255,255,0.06)', background: 'transparent', color: '#888', fontSize: 10, cursor: 'pointer' }}>Edit</button>
-                                      <button onClick={() => deleteChar(ip.slug, ch.slug)}
-                                        style={{ padding: '2px 8px', borderRadius: 4, border: '1px solid rgba(255,68,68,0.15)', background: 'rgba(255,68,68,0.04)', color: '#ff6666', fontSize: 10, cursor: 'pointer' }}>Del</button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        )}
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
-              );
-            })}
-
-            {/* ── New Row (always at bottom) ── */}
-            <tr style={{ borderTop: '2px solid rgba(255,255,255,0.08)', background: 'rgba(16,185,129,0.03)' }}>
-              <td style={tdStyle}>
-                <input value={newRow.domain} onChange={e => setNewRow({ ...newRow, domain: e.target.value })} onKeyDown={handleNewRowKey} style={inputSmall} placeholder="key" list="domain-list-new" />
-              </td>
-              <td style={tdStyle}>
-                <input value={newRow.slug} onChange={e => setNewRow({ ...newRow, slug: e.target.value })} onKeyDown={handleNewRowKey} style={inputSmall} placeholder="slug *" />
-              </td>
-              <td style={tdStyle}>
-                <input value={newRow.nameEn} onChange={e => setNewRow({ ...newRow, nameEn: e.target.value })} onKeyDown={handleNewRowKey} style={inputSmall} placeholder="name *" />
-              </td>
-              <td style={tdStyle}>
-                <input value={newRow.nameZh} onChange={e => setNewRow({ ...newRow, nameZh: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="可選" />
-              </td>
-              <td style={tdStyle}>
-                <input value={newRow.nameVi} onChange={e => setNewRow({ ...newRow, nameVi: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="optional" />
-              </td>
-              <td style={tdStyle}>
-                <input value={newRow.aliases} onChange={e => setNewRow({ ...newRow, aliases: e.target.value })} onKeyDown={handleNewRowKey} style={{ ...inputSmall, color: '#aaa' }} placeholder="逗號分隔" />
-              </td>
-              <td style={{ ...tdStyle, textAlign: 'center', color: '#444' }}>--</td>
-              <td style={{ ...tdStyle, textAlign: 'center' }}>
-                <button onClick={saveNew} disabled={saving} style={{
-                  padding: '5px 14px', borderRadius: 6, border: 'none', background: '#10b981', color: '#fff', fontSize: 11, fontWeight: 700, cursor: 'pointer',
-                }}>{saving ? '...' : 'Add'}</button>
-              </td>
-            </tr>
-            {error && (
-              <tr>
-                <td colSpan={8} style={{ padding: '8px 10px', color: '#ff4444', fontSize: 11 }}>{error}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {filtered.length === 0 && ips.length > 0 && (
-        <div style={{ textAlign: 'center', padding: 24, color: '#666', fontSize: 12 }}>No IPs match the filter.</div>
-      )}
-
-      {ips.length === 0 && (
-        <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>No IPs yet. Use the row below to add.</div>
-      )}
-
-      {/* Character Form Modal */}
-      {showCharForm && (
-        <div style={modalOverlay} onClick={() => setShowCharForm(null)}>
-          <div style={modalCard} onClick={e => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 16px 0', color: '#fff', fontSize: 16 }}>{editChar ? 'Edit Character' : `Add Character to "${showCharForm}"`}</h3>
-            <form onSubmit={saveChar} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <label style={labelStyle}>Slug <span style={{ color: '#ff4444' }}>*</span>
-                <input value={charForm.slug} onChange={e => setCharForm({ ...charForm, slug: e.target.value })} style={styles.input} required placeholder="e.g. jisoo" />
-              </label>
-              <label style={labelStyle}>Name (EN) <span style={{ color: '#ff4444' }}>*</span>
-                <input value={charForm.nameEn} onChange={e => setCharForm({ ...charForm, nameEn: e.target.value })} style={styles.input} required placeholder="e.g. Jisoo" />
-              </label>
-              <label style={labelStyle}>Name (ZH) <input value={charForm.nameZh} onChange={e => setCharForm({ ...charForm, nameZh: e.target.value })} style={styles.input} placeholder="e.g. 智秀" /></label>
-              <label style={labelStyle}>Name (VI) <input value={charForm.nameVi} onChange={e => setCharForm({ ...charForm, nameVi: e.target.value })} style={styles.input} /></label>
-              <label style={labelStyle}>Aliases (comma separated)
-                <input value={charForm.aliases} onChange={e => setCharForm({ ...charForm, aliases: e.target.value })} style={styles.input} placeholder="e.g. Jisoo, 지수" />
-              </label>
-              {error && <div style={styles.error}>{error}</div>}
-              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                <button type="submit" style={{ ...styles.btn, flex: 1, padding: '10px', fontSize: 14 }}>Save</button>
-                <button type="button" onClick={() => setShowCharForm(null)} style={{ ...styles.logoutBtn, flex: 1, marginLeft: 0 }}>Cancel</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── Tags Panel ──
-function TagsPanel({ token }) {
-  const [tags, setTags] = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [editTag, setEditTag] = useState(null);
-  const [form, setForm] = useState({ slug: '', group: '', nameEn: '', synonyms: '' });
-  const [error, setError] = useState('');
-  const [expanded, setExpanded] = useState({});
-
-  const fetchTags = useCallback(() => {
-    fetch('/api/admin/tags', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.json()).then(d => setTags(d.tags || []));
-  }, [token]);
-
-  useEffect(() => { fetchTags(); }, [fetchTags]);
-
-  const resetForm = () => {
-    setForm({ slug: '', group: '', nameEn: '', synonyms: '' });
-    setEditTag(null);
-    setError('');
-  };
-
-  const openCreate = () => {
-    resetForm();
-    setShowForm(true);
-  };
-
-  const openEdit = (tag) => {
-    setEditTag(tag);
-    setForm({
-      slug: tag.slug,
-      group: tag.group,
-      nameEn: tag.nameEn,
-      synonyms: (tag.synonyms || []).join(', '),
-    });
-    setShowForm(true);
-  };
-
-  const saveTag = async (e) => {
-    e.preventDefault();
-    setError('');
-    const synonymsArr = form.synonyms.split(',').map(s => s.trim()).filter(Boolean);
-    const payload = {
-      group: form.group,
-      nameEn: form.nameEn,
-      synonyms: synonymsArr,
-    };
-
-    try {
-      if (editTag) {
-        payload.newSlug = form.slug !== editTag.slug ? form.slug : undefined;
-        const r = await fetch(`/api/admin/tags/${encodeURIComponent(editTag.slug)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify(payload),
-        });
-        const d = await r.json();
-        if (!r.ok) { setError(d.error); return; }
-      } else {
-        payload.slug = form.slug;
-        const r = await fetch('/api/admin/tags', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify(payload),
-        });
-        const d = await r.json();
-        if (!r.ok) { setError(d.error); return; }
-      }
-      setShowForm(false);
-      resetForm();
-      fetchTags();
-    } catch (err) {
-      setError('Network error');
-    }
-  };
-
-  const deleteTag = async (slug) => {
-    if (!confirm(`Delete tag "${slug}"? This will also remove it from all items.`)) return;
-    await fetch(`/api/admin/tags/${encodeURIComponent(slug)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    fetchTags();
-  };
-
-  const toggleGroup = (g) => setExpanded(prev => ({ ...prev, [g]: !prev[g] }));
-
-  const TAG_GROUPS = [
-    { key: 'type', label: '類型 (Type)', color: '#8b5cf6' },
-    { key: 'scene', label: '場景 (Scene)', color: '#3b82f6' },
-    { key: 'rarity', label: '稀有度 (Rarity)', color: '#f59e0b' },
-    { key: 'culture', label: '文化 (Culture)', color: '#10b981' },
-    { key: 'state', label: '狀態 (State)', color: '#ec4899' },
-  ];
-
-  const tagsByGroup = {};
-  for (const t of tags) {
-    const g = t.group || 'other';
-    if (!tagsByGroup[g]) tagsByGroup[g] = [];
-    tagsByGroup[g].push(t);
-  }
-
-  const groupOrder = [...TAG_GROUPS.map(g => g.key), 'other'];
-  const sortedGroups = groupOrder.filter(g => tagsByGroup[g]);
-
-  return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <h2 style={styles.sectionTitle}>Tags ({tags.length})</h2>
-        <button onClick={openCreate} style={{ ...styles.btn, padding: '8px 20px', fontSize: 13, width: 'auto' }}>+ Add Tag</button>
-      </div>
-
-      {/* Form Modal */}
-      {showForm && (
-        <div style={modalOverlay} onClick={() => setShowForm(false)}>
-          <div style={modalCard} onClick={e => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 16px 0', color: '#fff', fontSize: 16 }}>{editTag ? 'Edit Tag' : 'New Tag'}</h3>
-            <form onSubmit={saveTag} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <label style={labelStyle}>
-                Group <span style={{ color: '#ff4444' }}>*</span>
-                <select value={form.group} onChange={e => setForm({ ...form, group: e.target.value })} style={styles.input} required>
-                  <option value="">-- Select group --</option>
-                  {TAG_GROUPS.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
-                </select>
-              </label>
-              <label style={labelStyle}>
-                Slug <span style={{ color: '#ff4444' }}>*</span>
-                <input
-                  value={form.slug}
-                  onChange={e => setForm({ ...form, slug: e.target.value })}
-                  style={styles.input} required
-                  placeholder="e.g. official, limited-edition"
-                />
-              </label>
-              <label style={labelStyle}>
-                Name (English) <span style={{ color: '#ff4444' }}>*</span>
-                <input
-                  value={form.nameEn}
-                  onChange={e => setForm({ ...form, nameEn: e.target.value })}
-                  style={styles.input} required
-                  placeholder="e.g. Official, Limited Edition"
-                />
-              </label>
-              <label style={labelStyle}>
-                Synonyms (comma separated)
-                <input
-                  value={form.synonyms}
-                  onChange={e => setForm({ ...form, synonyms: e.target.value })}
-                  style={styles.input}
-                  placeholder="e.g. 官方, 正版, chính hãng"
-                />
-              </label>
-              {error && <div style={styles.error}>{error}</div>}
-              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                <button type="submit" style={{ ...styles.btn, flex: 1, padding: '10px', fontSize: 14 }}>Save</button>
-                <button type="button" onClick={() => setShowForm(false)} style={{ ...styles.logoutBtn, flex: 1, marginLeft: 0 }}>Cancel</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Tag List grouped by group */}
-      {sortedGroups.map(groupKey => {
-        const groupInfo = TAG_GROUPS.find(g => g.key === groupKey) || { key: groupKey, label: groupKey, color: '#6b7280' };
-        const groupTags = tagsByGroup[groupKey];
-        const isOpen = expanded[groupKey] !== false; // default open
-        return (
-          <div key={groupKey} style={{ marginBottom: 16, ...styles.card, padding: 0, overflow: 'hidden' }}>
-            <div
-              onClick={() => toggleGroup(groupKey)}
-              style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '14px 18px', cursor: 'pointer',
-                background: `${groupInfo.color}11`, borderBottom: isOpen ? '1px solid rgba(255,255,255,0.06)' : 'none',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: groupInfo.color }} />
-                <span style={{ fontWeight: 700, color: '#fff', fontSize: 14 }}>{groupInfo.label}</span>
-                <span style={{ color: '#888', fontSize: 12, background: 'rgba(255,255,255,0.06)', padding: '2px 8px', borderRadius: 99 }}>
-                  {groupTags.length} tags
-                </span>
-              </div>
-              <span style={{ color: '#888', fontSize: 16, transition: 'transform 0.2s', transform: isOpen ? 'rotate(90deg)' : 'rotate(0)' }}>&#9654;</span>
-            </div>
-            {isOpen && (
-              <div style={{ padding: '8px 0' }}>
-                {groupTags.map(tag => (
-                  <div key={tag.slug} style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '10px 18px',
-                    borderBottom: '1px solid rgba(255,255,255,0.02)',
-                  }}>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600, color: '#fff', fontSize: 13 }}>{tag.nameEn}</div>
-                      <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-                        <code style={{ fontSize: 11, color: '#888', background: 'rgba(255,255,255,0.04)', padding: '1px 6px', borderRadius: 4 }}>{tag.slug}</code>
-                        {(tag.synonyms || []).map((s, i) => (
-                          <span key={i} style={{ fontSize: 11, color: '#aaa', background: 'rgba(255,0,144,0.08)', padding: '1px 8px', borderRadius: 99 }}>
-                            {s}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button onClick={() => openEdit(tag)} style={{
-                        padding: '4px 12px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.1)',
-                        background: 'rgba(255,255,255,0.04)', color: '#aaa', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-                      }}>Edit</button>
-                      <button onClick={() => deleteTag(tag.slug)} style={styles.dangerBtn}>Del</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {sortedGroups.length === 0 && (
-        <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>No tags yet. Click "+ Add Tag" to create one.</div>
-      )}
-    </div>
-  );
-}
-
-// ── Reusable Components ──
-function Table({ children }) {
-  return <table style={styles.table}>{children}</table>;
-}
-function Th({ children, style: s }) {
-  return <th style={{ ...styles.th, ...s }}>{children}</th>;
-}
-function Td({ children, style: s }) {
-  return <td style={{ ...styles.td, ...s }}>{children}</td>;
-}
-
-function Pagination({ page, total, limit, onPage }) {
-  const totalPages = Math.ceil(total / limit);
-  if (totalPages <= 1) return null;
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 16, alignItems: 'center' }}>
-      <button disabled={page <= 1} onClick={() => onPage(page - 1)} style={styles.pageBtn}>&laquo; Prev</button>
-      <span style={{ fontSize: 13, color: '#aaa' }}>Page {page} / {totalPages}</span>
-      <button disabled={page >= totalPages} onClick={() => onPage(page + 1)} style={styles.pageBtn}>Next &raquo;</button>
-    </div>
-  );
-}
-
-// ── Styles ──
-const styles = {
-  loginPage: {
-    minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-    background: 'linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 50%, #0a1628 100%)',
-  },
-  loginCard: {
-    background: 'rgba(255,255,255,0.04)', backdropFilter: 'blur(20px)',
-    border: '1px solid rgba(255,255,255,0.08)', borderRadius: 20, padding: '40px 36px',
-    width: 360, maxWidth: '90vw',
-  },
-  loginTitle: {
-    fontSize: 22, fontWeight: 800, color: '#fff', marginBottom: 28, textAlign: 'center',
-    letterSpacing: '-0.02em',
-  },
-  form: { display: 'flex', flexDirection: 'column', gap: 14 },
-  input: {
-    padding: '12px 16px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.12)',
-    background: 'rgba(255,255,255,0.06)', color: '#fff', fontSize: 14, outline: 'none',
-  },
-  btn: {
-    padding: '12px', borderRadius: 12, border: 'none',
-    background: 'linear-gradient(135deg, #ff0080, #8b5cf6)', color: '#fff',
-    fontSize: 15, fontWeight: 700, cursor: 'pointer',
-  },
-  error: { color: '#ff4444', fontSize: 13, textAlign: 'center' },
-  container: {
-    minHeight: '100vh', background: '#0a0a12', color: '#e0e0e0', fontFamily: '-apple-system,BlinkMacSystemFont,sans-serif',
-  },
-  header: {
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-    padding: '14px 24px', background: 'rgba(255,255,255,0.03)',
-    borderBottom: '1px solid rgba(255,255,255,0.06)', flexWrap: 'wrap', gap: 12,
-  },
-  brand: { fontSize: 16, fontWeight: 800, color: '#ff0080', letterSpacing: '-0.02em' },
-  tabBtn: {
-    padding: '6px 14px', borderRadius: 8, border: '1px solid transparent',
-    background: 'transparent', color: '#999', fontSize: 13, fontWeight: 600,
-    cursor: 'pointer', transition: 'all 0.15s',
-  },
-  tabActive: {
-    background: 'rgba(255,0,144,0.15)', color: '#ff0080',
-    border: '1px solid rgba(255,0,144,0.25)',
-  },
-  logoutBtn: {
-    padding: '6px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)',
-    background: 'rgba(255,255,255,0.05)', color: '#aaa', fontSize: 12, fontWeight: 600,
-    cursor: 'pointer', marginLeft: 8,
-  },
-  main: { padding: '24px', maxWidth: 1400, margin: '0 auto' },
-  sectionTitle: { fontSize: 20, fontWeight: 800, marginBottom: 20, color: '#fff' },
-  cardGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(180px,1fr))', gap: 14 },
-  card: {
-    background: 'rgba(255,255,255,0.03)', borderRadius: 14, padding: 18,
-    border: '1px solid rgba(255,255,255,0.06)',
-  },
-  cardValue: { fontSize: 32, fontWeight: 800, color: '#fff' },
-  cardLabel: { fontSize: 12, color: '#888', marginTop: 4, textTransform: 'uppercase', letterSpacing: '0.05em' },
-  searchInput: {
-    padding: '8px 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)',
-    background: 'rgba(255,255,255,0.04)', color: '#fff', fontSize: 13, outline: 'none',
-    minWidth: 200,
-  },
-  select: {
-    padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)',
-    background: 'rgba(255,255,255,0.04)', color: '#fff', fontSize: 13, outline: 'none',
-  },
-  table: {
-    width: '100%', borderCollapse: 'collapse', fontSize: 13,
-    background: 'rgba(255,255,255,0.02)', borderRadius: 12, overflow: 'hidden',
-  },
-  th: {
-    padding: '10px 12px', textAlign: 'left', fontWeight: 700, color: '#888',
-    borderBottom: '1px solid rgba(255,255,255,0.06)', fontSize: 11,
-    textTransform: 'uppercase', letterSpacing: '0.05em',
-  },
-  td: {
-    padding: '10px 12px', borderBottom: '1px solid rgba(255,255,255,0.03)',
-    color: '#ccc',
-  },
-  dangerBtn: {
-    padding: '3px 10px', borderRadius: 6, border: '1px solid rgba(255,68,68,0.3)',
-    background: 'rgba(255,68,68,0.1)', color: '#ff4444', fontSize: 11, fontWeight: 600,
-    cursor: 'pointer',
-  },
-  pageBtn: {
-    padding: '6px 14px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)',
-    background: 'rgba(255,255,255,0.05)', color: '#aaa', fontSize: 12, fontWeight: 600,
-    cursor: 'pointer',
-  },
-  detailGrid: {
-    display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))',
-    gap: 8, fontSize: 13, lineHeight: 1.8,
-  },
-};
-
-const modalOverlay = {
-  position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-  background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)',
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  zIndex: 1000,
-};
-
-const modalCard = {
-  background: '#1a1a2e', borderRadius: 16, padding: '28px 24px',
-  border: '1px solid rgba(255,255,255,0.08)',
-  width: 420, maxWidth: '90vw', maxHeight: '80vh', overflowY: 'auto',
-};
-
-const labelStyle = {
-  display: 'flex', flexDirection: 'column', gap: 4,
-  fontSize: 12, color: '#888', fontWeight: 600,
-  textTransform: 'uppercase', letterSpacing: '0.05em',
-};
-
 export default AdminPage;

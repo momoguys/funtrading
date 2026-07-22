@@ -5,11 +5,18 @@ import R from './i18n';
 import { AuthProvider, useAuth } from './utils/AuthContext';
 import { api } from './utils/api';
 import { validate, required, isPrice } from './utils/validate';
+import { 
+  generateItemSlug, parseItemSlug, getLangFromPath, getPageFromPath,
+  slugify, SUPPORTED_LANGS, ROUTES
+} from './utils/slug';
 import AppHeader from './components/Header';
 import Footer from './components/Footer';
-import ErrorBoundary from './components/ErrorBoundary';
+import ErrorBoundary, { installErrorMonitor } from './components/ErrorBoundary';
 import ChatFAB from './components/ChatFAB';
 import { useMedia } from './utils/useMedia';
+
+// Mobile app - loaded when path starts with /mobile
+const MobileApp = lazy(() => import('./mobile/MobileApp'));
 
 // Lazy-loaded page components - only loaded when navigated to
 const HomePage = lazy(() => import('./components/HomePage'));
@@ -22,6 +29,7 @@ const ArchivePage = lazy(() => import('./components/ArchivePage'));
 const TermsPage = lazy(() => import('./components/TermsPage'));
 const PrivacyPage = lazy(() => import('./components/PrivacyPage'));
 const VersionHistoryPage = lazy(() => import('./components/VersionHistoryPage'));
+const NotFoundPage = lazy(() => import('./components/NotFoundPage'));
 
 // Shared loading skeleton for lazy pages
 const PageLoader = () => (
@@ -310,16 +318,48 @@ function App() {
   const { user } = useAuth();
   const isMobile = useMedia('(max-width: 768px)');
   const [page, setPage] = useState('home');
-  const [lang, setLang] = useState(() => {
+  const [notFound, setNotFound] = useState(null);
+  
+  // Language state - determined from URL path
+  const [lang, setLangState] = useState(() => {
+    const urlLang = getLangFromPath(window.location.pathname);
+    if (urlLang) return urlLang;
     try {
       const saved = localStorage.getItem('ft_lang');
-      if (saved) return saved;
-      const nav = navigator.language || '';
-      if (/^vi\b/i.test(nav)) return 'vi';
-      if (/^zh\b/i.test(nav)) return 'zh';
-      return 'en';
-    } catch { return 'vi'; }
+      if (saved && SUPPORTED_LANGS.includes(saved)) return saved;
+    } catch {}
+    const nav = navigator.language || '';
+    if (/^th\b/i.test(nav)) return 'th';
+    if (/^vi\b/i.test(nav)) return 'vi';
+    if (/^zh\b/i.test(nav)) return 'zh';
+    return 'en';
   });
+  
+  // Redirect root path to language path on initial load
+  useEffect(() => {
+    const pathname = window.location.pathname;
+    const urlLang = getLangFromPath(pathname);
+    if (!urlLang) {
+      // No language prefix in URL, redirect to language path
+      const newPath = `/${lang}${pathname === '/' ? '' : pathname}`;
+      window.history.replaceState({ page: 'home' }, '', newPath);
+    }
+  }, [lang]);
+  
+  const setLang = useCallback((newLang) => {
+    setLangState(newLang);
+    // Update current path with new language prefix
+    const pathname = window.location.pathname;
+    const parts = pathname.split('/').filter(Boolean);
+    if (parts.length > 0 && SUPPORTED_LANGS.includes(parts[0])) {
+      parts[0] = newLang;
+    } else {
+      parts.unshift(newLang);
+    }
+    const newPath = '/' + parts.join('/');
+    window.history.replaceState(window.history.state || { page: 'home' }, '', newPath);
+  }, []);
+  
   const [selItem, setSelItem] = useState(null);
   const [selSeller, setSelSeller] = useState(null);
   const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
@@ -332,13 +372,18 @@ function App() {
   const [categories, setCategories] = useState([]);
   const [ips, setIps] = useState([]);
   const [tagDefs, setTagDefs] = useState([]);
-  const [pendingShareCode, setPendingShareCode] = useState(null); // share code waiting for login
-  const [homeTagFilter, setHomeTagFilter] = useState(null); // tag slug for direct nav from item detail
+  const [pendingShareCode, setPendingShareCode] = useState(null);
+  const [homeTagFilter, setHomeTagFilter] = useState(null);
   const tx = R[lang];
   const scrollContainerRef = useRef(null);
   const scrollPositions = useRef({});
   const pageRef = useRef(page);
+  const langRef = useRef(lang);
+  const userRef = useRef(user);
+  
   useEffect(() => { pageRef.current = page; }, [page]);
+  useEffect(() => { langRef.current = lang; }, [lang]);
+  useEffect(() => { userRef.current = user; }, [user]);
 
   const saveScroll = useCallback(() => {
     if (scrollContainerRef.current) {
@@ -351,7 +396,6 @@ function App() {
     if (!scrollContainerRef.current) return;
     const saved = scrollPositions.current[page];
     if (saved !== undefined && saved > 0) {
-      // Double rAF ensures DOM is fully laid out
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           if (scrollContainerRef.current) {
@@ -364,6 +408,20 @@ function App() {
     }
   }, [page]);
 
+  // Scroll to top when item changes (e.g. clicking similar items)
+  useEffect(() => {
+    if (page === 'item' && scrollContainerRef.current) {
+      // Use double rAF to ensure DOM has rendered before scrolling
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = 0;
+          }
+        });
+      });
+    }
+  }, [selItem?.id, page]);
+
   // Load seed data (categories, IPs, tags) on mount
   useEffect(() => {
     api.getCategories().then(d => setCategories(d.categories || [])).catch(() => {});
@@ -371,118 +429,227 @@ function App() {
     api.getTags().then(d => setTagDefs(d.tags || [])).catch(() => {});
   }, []);
 
-  // Build hash string for an item: #item/s/SHARECODE (encrypted, unguessable)
-  const itemHash = useCallback((item) => {
-    if (item.shareCode) return `item/s/${item.shareCode}`;
-    return `item`;
-  }, []);
+  // Build item URL
+  const getItemUrl = useCallback((item) => {
+    return generateItemSlug(item, lang);
+  }, [lang]);
 
+  // Navigate to a page with clean URL
   const pushPage = useCallback((p, state = null) => {
     saveScroll();
     setPrevPage(page);
     setPage(p);
+    setNotFound(null);
     if (p === 'home') setSearch('');
-    const hash = p === 'item' && state && state.item ? `#${itemHash(state.item)}` : `#${p}`;
-    window.history.pushState({ page: p, ...state }, '', hash);
-  }, [page, saveScroll, itemHash]);
+    
+    let newPath;
+    if (p === 'item' && state && state.item) {
+      newPath = generateItemSlug(state.item, lang);
+    } else {
+      const pageMap = {
+        home: ROUTES.HOME,
+        post: ROUTES.POST,
+        profile: ROUTES.PROFILE,
+        auth: ROUTES.AUTH,
+        archive: ROUTES.ARCHIVE,
+        terms: ROUTES.TERMS,
+        privacy: ROUTES.PRIVACY,
+        versions: ROUTES.VERSIONS,
+        chat: ROUTES.CHAT,
+      };
+      newPath = pageMap[p] ? pageMap[p](lang) : ROUTES.HOME(lang);
+    }
+    
+    window.history.pushState({ page: p, ...state }, '', newPath);
+  }, [page, saveScroll, lang]);
 
-  // Parse a direct-link hash like #item/s/SHARECODE
-  const parseItemHash = useCallback((hash) => {
-    const m = hash.match(/^#item\/s\/([a-zA-Z0-9]+)$/);
-    if (!m) return null;
-    return { code: m[1] };
-  }, []);
+  // Replace current page without adding to history
+  const replacePage = useCallback((p, state = null) => {
+    setPage(p);
+    setNotFound(null);
+    let newPath;
+    if (p === 'seller' && state && state.seller) {
+      newPath = ROUTES.SELLER(lang, state.seller.id || state.seller.uid);
+    } else {
+      const pageMap = {
+        home: ROUTES.HOME,
+        post: ROUTES.POST,
+        profile: ROUTES.PROFILE,
+        auth: ROUTES.AUTH,
+        archive: ROUTES.ARCHIVE,
+        terms: ROUTES.TERMS,
+        privacy: ROUTES.PRIVACY,
+        versions: ROUTES.VERSIONS,
+        chat: ROUTES.CHAT,
+      };
+      newPath = pageMap[p] ? pageMap[p](lang) : ROUTES.HOME(lang);
+    }
+    window.history.replaceState({ page: p, ...state }, '', newPath);
+  }, [lang]);
 
-  // Resolve direct link: fetch item by share_code, then navigate
-  const resolveDirectLink = useCallback(async (parsed) => {
+  // Navigate to item by slug or ID
+  const navigateToItem = useCallback(async (identifier) => {
     try {
-      const result = await api.getItemByCode(parsed.code);
-      if (result && result.item) {
-        setSelItem(result.item);
-        if (!user) {
-          // Not logged in: set pending state, show auth page, update URL
-          setPendingShareCode(parsed.code);
-          setPage('auth');
-          window.history.replaceState({ page: 'auth' }, '', `#auth`);
+      let item = null;
+      let itemId = null;
+      
+      if (typeof identifier === 'object') {
+        item = identifier;
+        itemId = identifier.id;
+      } else if (typeof identifier === 'string' && identifier.length > 10) {
+        const result = await api.getItemByCode(identifier);
+        item = result?.item;
+        itemId = item?.id;
+      } else {
+        itemId = parseInt(identifier, 10);
+        if (!isNaN(itemId)) {
+          const result = await api.getItem(itemId);
+          item = result?.item;
+        }
+      }
+      
+      if (item) {
+        setSelItem(item);
+        if (!userRef.current) {
+          setPendingShareCode(item.shareCode);
+          replacePage('auth');
         } else {
           setPage('item');
-          window.history.replaceState({ page: 'item', item: result.item }, '', `#${itemHash(result.item)}`);
+          setNotFound(null);
+          window.history.pushState({ page: 'item', item }, '', generateItemSlug(item, lang));
         }
-      } else {
-        setPage('home');
+        return true;
       }
     } catch (e) {
-      console.error('Direct link resolve failed:', e);
-      setPage('home');
+      console.error('Navigate to item failed:', e);
     }
-  }, [itemHash, user]);
+    const isZh = langRef.current === 'zh';
+    const isVi = langRef.current === 'vi';
+    setNotFound({
+      reason: isZh ? '商品不存在或已被删除' : isVi ? 'Sản phẩm không tồn tại hoặc đã bị xóa' : 'Item not found or has been removed',
+      path: window.location.pathname,
+    });
+    setPage('home');
+    return false;
+  }, [lang, replacePage]);
 
-  const replacePage = useCallback((p) => {
-    setPage(p);
-    window.history.replaceState({ page: p }, '', `#${p}`);
-  }, []);
-
-  // Guard protected pages: redirect to auth if not logged in
-  // Skip guard when pendingShareCode is set (user clicked a share link, waiting for login)
-  useEffect(() => {
-    if (pendingShareCode) return; // don't guard while resolving share link
-    if (!user && (page === 'item' || page === 'post')) {
-      replacePage('auth');
+  // Parse URL and route
+  const parseAndRoute = useCallback(async (pathname) => {
+    const urlLang = getLangFromPath(pathname);
+    const { page: p, params } = getPageFromPath(pathname);
+    
+    // Update language if URL has different lang
+    if (urlLang && urlLang !== langRef.current) {
+      setLangState(urlLang);
     }
-  }, [user, page, pendingShareCode]);
-
-  // After login: if there's a pending share link, resolve it and go to item page
-  useEffect(() => {
-    if (user && pendingShareCode) {
-      setPendingShareCode(null);
-      api.getItemByCode(pendingShareCode).then(result => {
-        if (result && result.item) {
-          setSelItem(result.item);
-          setPage('item');
-          window.history.replaceState({ page: 'item', item: result.item }, '', `#${itemHash(result.item)}`);
+    
+    switch (p) {
+      case 'item':
+        if (params.slug) {
+          const parsed = parseItemSlug(params.slug);
+          if (parsed && parsed.id) {
+            await navigateToItem(parsed.id);
+          } else {
+            const isZh = langRef.current === 'zh';
+            const isVi = langRef.current === 'vi';
+            setNotFound({
+              reason: isZh ? '页面不存在或链接无效' : isVi ? 'Trang không tồn tại hoặc liên kết không hợp lệ' : 'Page not found or invalid link',
+              path: pathname,
+            });
+            setPage('home');
+          }
         } else {
           setPage('home');
         }
-      }).catch(() => setPage('home'));
+        break;
+      case 'seller':
+        if (params.sellerId) {
+          try {
+            const result = await api.getUserByUid(params.sellerId);
+            if (result?.user) {
+              setSelSeller(result.user);
+              setPage('seller');
+              setNotFound(null);
+            } else {
+              const isZh = langRef.current === 'zh';
+              const isVi = langRef.current === 'vi';
+              setNotFound({
+                reason: isZh ? '卖家不存在或账号已注销' : isVi ? 'Người bán không tồn tại hoặc đã bị xóa' : 'Seller not found or account deleted',
+                path: pathname,
+              });
+              setPage('home');
+            }
+          } catch (e) {
+            const isZh = langRef.current === 'zh';
+            const isVi = langRef.current === 'vi';
+            setNotFound({
+              reason: isZh ? `加载失败：${e?.message || '网络错误'}` : isVi ? `Lỗi tải：${e?.message || 'Lỗi mạng'}` : `Load failed: ${e?.message || 'Network error'}`,
+              path: pathname,
+            });
+            setPage('home');
+          }
+        } else {
+          replacePage('home');
+        }
+        break;
+      case 'post':
+        if (!userRef.current) {
+          replacePage('auth');
+        } else {
+          setPage('post');
+        }
+        break;
+      default:
+        setPage(p || 'home');
+        break;
     }
-  }, [user, pendingShareCode, itemHash]);
+  }, [navigateToItem, replacePage]);
+
+  // Guard protected pages
+  useEffect(() => {
+    if (pendingShareCode) return;
+    if (!user && (page === 'item' || page === 'post')) {
+      replacePage('auth');
+    }
+  }, [user, page, pendingShareCode, replacePage]);
+
+  // After login: resolve pending share link
+  useEffect(() => {
+    if (user && pendingShareCode) {
+      const code = pendingShareCode;
+      setPendingShareCode(null);
+      api.getItemByCode(code).then(result => {
+        if (result?.item) {
+          setSelItem(result.item);
+          setPage('item');
+          window.history.pushState({ page: 'item', item: result.item }, '', generateItemSlug(result.item, lang));
+        } else {
+          replacePage('home');
+        }
+      }).catch(() => replacePage('home'));
+    }
+  }, [user, pendingShareCode, lang, replacePage]);
 
   // Persist language preference
   useEffect(() => {
     try { localStorage.setItem('ft_lang', lang); } catch {}
   }, [lang]);
 
-  // Handle browser back/forward and initial direct-link resolution
+  // Handle browser back/forward and initial route
   useEffect(() => {
-    // Check for direct link on initial mount
-    const parsed = parseItemHash(window.location.hash);
-    if (parsed) {
-      resolveDirectLink(parsed).catch(e => {
-        console.error('Direct link resolve failed:', e);
-        setPage('home');
-      });
-    }
+    // Initial route
+    parseAndRoute(window.location.pathname);
 
     const onPop = (e) => {
-      // Save scroll using ref to avoid stale closure
       if (scrollContainerRef.current) {
         scrollPositions.current[pageRef.current] = scrollContainerRef.current.scrollTop;
       }
-      if (e.state && e.state.page) {
-        setPage(e.state.page);
-        if (e.state.item) setSelItem(e.state.item);
-        if (e.state.seller) setSelSeller(e.state.seller);
-      } else {
-        setPage('home');
-      }
+      parseAndRoute(window.location.pathname);
     };
+    
     window.addEventListener('popstate', onPop);
-    // Init history entry — skip if direct link already handled
-    if (!parsed && (!window.history.state || !window.history.state.page)) {
-      window.history.replaceState({ page: 'home' }, '', '#home');
-    }
     return () => window.removeEventListener('popstate', onPop);
-  }, [parseItemHash, resolveDirectLink]);
+  }, [parseAndRoute]);
 
   // Load favorites when user is logged in
   useEffect(() => {
@@ -493,19 +660,17 @@ function App() {
     }
   }, [user]);
 
-  // 用 ref 追踪正在切换中的 itemId，避免抖动期间重复点击
+  // Toggle favorite
   const favTogglingRef = useRef(new Set());
   const toggleFav = useCallback(async (itemId) => {
     if (!user) return;
-    // 防抖：同一商品请求进行中时忽略后续点击
     if (favTogglingRef.current.has(itemId)) return;
     favTogglingRef.current.add(itemId);
-    // 使用函数式更新获取当前状态，避免依赖favIds
+    
     setFavIds(prev => {
       const isFav = prev.includes(itemId);
-      // 乐观更新：立即改变 UI
       const newFavIds = isFav ? prev.filter(id => id !== itemId) : [...prev, itemId];
-      // 异步更新服务器
+      
       (async () => {
         try {
           if (isFav) {
@@ -514,7 +679,6 @@ function App() {
             await api.addFavorite(itemId);
           }
         } catch (e) {
-          // 失败时回滚
           console.error('Toggle favorite failed:', e);
           setFavIds(prev => isFav ? [...prev, itemId] : prev.filter(id => id !== itemId));
         } finally {
@@ -536,18 +700,23 @@ function App() {
   const openItem = (item) => {
     if (!user) { pushPage('auth'); return; }
     setSelItem(item);
-    // Clear saved scroll position so the new item page starts at top
     delete scrollPositions.current['item'];
     pushPage('item', { item });
   };
-  const openSeller = (seller) => { setSelSeller(seller); pushPage('seller', { seller }); };
-  const goBack = () => { saveScroll(); window.history.back(); };
+  const openSeller = (seller) => { 
+    setSelSeller(seller); 
+    replacePage('seller', { seller }); 
+  };
+  const goBack = () => { 
+    saveScroll(); 
+    replacePage('home'); 
+  };
   const goHomeWithTag = useCallback((tagSlug) => {
     saveScroll();
     setHomeTagFilter(tagSlug);
     setPage('home');
-    window.history.pushState({ page: 'home' }, '', '#home');
-  }, [saveScroll]);
+    window.history.pushState({ page: 'home' }, '', ROUTES.HOME(lang));
+  }, [saveScroll, lang]);
 
   const handleEditItem = useCallback((item) => setEditItem(item), []);
   const handleDelistItem = useCallback((item) => setDelistItem(item), []);
@@ -562,7 +731,7 @@ function App() {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
       {/* Hide header on mobile for auth, item and post pages */}
       {!(isMobile && (page === 'auth' || page === 'item' || page === 'post')) && (
-        <AppHeader page={page} setPage={nav} lang={lang} setLang={setLang} tx={tx} search={search} onSearch={setSearch} onViewItem={openItem} />
+        <AppHeader page={page} setPage={nav} lang={lang} setLang={setLang} tx={tx} search={search} onSearch={setSearch} onViewItem={openItem} categories={categories} ips={ips} tagDefs={tagDefs} onAIPosted={(item) => { setHomeRefreshSignal(s => s + 1); openItem(item); }} />
       )}
       <div ref={scrollContainerRef} style={{ flex: 1, overflowY: 'auto' }}>
         <Suspense fallback={<PageLoader />}>
@@ -578,6 +747,16 @@ function App() {
         {page === 'terms'   && <div key="terms-page" className="page-transition"><TermsPage   lang={lang} onBack={() => replacePage('home')} /></div>}
         {page === 'privacy' && <div key="privacy-page" className="page-transition"><PrivacyPage lang={lang} onBack={() => replacePage('home')} /></div>}
         {page === 'versions' && <div key="versions-page" className="page-transition"><VersionHistoryPage lang={lang} onBack={() => replacePage('home')} /></div>}
+        {notFound && (
+          <NotFoundPage
+            lang={lang}
+            tx={tx}
+            path={notFound.path}
+            reason={notFound.reason}
+            onHome={() => { setNotFound(null); replacePage('home'); }}
+            onDismiss={() => setNotFound(null)}
+          />
+        )}
         </Suspense>
       </div>
       {editItem && <PriceEditModal item={editItem} tx={tx} onClose={() => setEditItem(null)} onSaved={handleItemSaved} />}
@@ -591,13 +770,23 @@ function App() {
 
 /* ── Root ── */
 function Root() {
+  const isMobilePath = window.location.pathname.startsWith('/mobile');
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <App />
+        {isMobilePath ? (
+          <Suspense fallback={<PageLoader />}>
+            <MobileApp />
+          </Suspense>
+        ) : (
+          <App />
+        )}
       </AuthProvider>
     </ErrorBoundary>
   );
 }
+
+// Install global error monitor before rendering
+installErrorMonitor();
 
 ReactDOM.createRoot(document.getElementById('root')).render(<Root />);

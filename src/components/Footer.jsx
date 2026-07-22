@@ -1,4 +1,4 @@
-const VERSION = 'V1.0.3';
+const VERSION = 'V1.0.4';
 
 export default function Footer({ tx, onNav }) {
   return (

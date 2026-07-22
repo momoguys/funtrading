@@ -4,12 +4,14 @@ import { tactile } from './SharedUI';
 import { api } from '../utils/api';
 import { useState, useEffect, useRef } from 'react';
 import { useMedia } from '../utils/useMedia';
+import AIInputModal from './AIInputModal';
 
-export default function AppHeader({ page, setPage, lang, setLang, tx, search, onSearch, onViewItem }) {
+export default function AppHeader({ page, setPage, lang, setLang, tx, search, onSearch, onViewItem, categories, ips, tagDefs, onAIPosted }) {
   const { user, logout } = useAuth();
   const [notifOpen, setNotifOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [notifs, setNotifs] = useState([]);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const notifRef = useRef();
   const isMobile = useMedia('(max-width: 768px)');
 
@@ -91,7 +93,7 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
         100% 100%, 100% 100%
       `.replace(/\n\s+/g, ' '),
       backgroundPosition: '0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0, 0 0',
-      padding: isMobile ? '12px 0' : '20px 0',
+      padding: isMobile ? '22px 0 12px 0' : '30px 0 20px 0',
     }}>
       <div style={{
         maxWidth: '1440px', margin: '0 auto',
@@ -144,6 +146,42 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
         )}
 
         <div style={{ flex: 1, minWidth: isMobile ? '0' : '12px' }} />
+
+        {/* Mobile login button */}
+        {isMobile && !user && (
+          <button onClick={() => setPage('auth')}
+            {...tactile}
+            style={{
+              padding: '6px 14px', borderRadius: '99px', background: 'var(--pink)',
+              fontSize: '12px', fontWeight: '700', color: '#fff', cursor: 'pointer',
+              border: '1px solid rgba(255,255,255,0.14)',
+              whiteSpace: 'nowrap', flexShrink: 0
+            }}>{tx.loginNav}</button>
+        )}
+
+        {/* Mobile user avatar when logged in */}
+        {isMobile && user && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <div onClick={() => setPage('profile')} style={{
+              width: '30px', height: '30px', borderRadius: '50%', flexShrink: 0,
+              background: user.color || 'var(--pink)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: '#fff', fontSize: '11px', fontWeight: '800', cursor: 'pointer',
+              border: '2px solid rgba(255,0,144,0.3)', overflow: 'hidden'
+            }}>
+              {user.avatar ? <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <img src={getDefaultAvatar(user.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+            </div>
+            <button onClick={() => { logout(); }}
+              {...tactile}
+              style={{
+                padding: '4px 10px', borderRadius: '99px',
+                fontSize: '10px', fontWeight: '600', color: 'var(--t3)',
+                border: '1px solid var(--bd)',
+                background: 'transparent', cursor: 'pointer',
+                flexShrink: 0
+              }}>{tx.logout || '登出'}</button>
+          </div>
+        )}
 
         {!isMobile && (
           <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -273,20 +311,31 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
           </div>
         )}
 
-        {page !== 'home' && page !== 'auth' && page !== 'post' && (
-          <button onClick={() => window.location.reload()}
-            title={tx?.refresh || 'Refresh'}
+        {/* AI Smart Post button */}
+        {user && (
+          <button
+            onClick={() => setAiModalOpen(true)}
+            title={lang === 'zh' ? 'AI 智能发布' : lang === 'vi' ? 'Đăng tin AI' : 'AI Smart Post'}
             style={{
               width: '34px', height: '34px', borderRadius: '50%',
-              background: 'transparent', border: '1px solid transparent',
-              color: 'var(--t2)', cursor: 'pointer',
+              background: 'linear-gradient(135deg, rgba(234,51,142,0.18), rgba(234,51,142,0.06))',
+              border: '1px solid rgba(234,51,142,0.35)',
+              color: 'var(--pink)', cursor: 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '16px', transition: 'all 0.15s', flexShrink: 0,
+              fontSize: '15px', transition: 'all 0.15s', flexShrink: 0,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--t1)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--t2)'; }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234,51,142,0.35), rgba(234,51,142,0.15))';
+              e.currentTarget.style.transform = 'scale(1.08)';
+              e.currentTarget.style.boxShadow = '0 0 14px rgba(234,51,142,0.4)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'linear-gradient(135deg, rgba(234,51,142,0.18), rgba(234,51,142,0.06))';
+              e.currentTarget.style.transform = 'scale(1)';
+              e.currentTarget.style.boxShadow = 'none';
+            }}
           >
-            🔄
+            ✨
           </button>
         )}
 
@@ -318,6 +367,16 @@ export default function AppHeader({ page, setPage, lang, setLang, tx, search, on
       zIndex: 99,
       marginTop: '-1px',
     }} />
+    <AIInputModal
+      open={aiModalOpen}
+      onClose={() => setAiModalOpen(false)}
+      lang={lang}
+      tx={tx}
+      categories={categories}
+      ips={ips}
+      tagDefs={tagDefs}
+      onPosted={onAIPosted}
+    />
     </>
   );
 }

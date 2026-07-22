@@ -115,7 +115,7 @@ function IpSelect({ ips, value, onChange, getIpName, lang, onSelectOther }) {
 
       {/* Dropdown - always mounted, animated in/out */}
       <div style={{
-        position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100,
+        position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 2147483647,
         marginTop: '4px', background: 'var(--s1)', border: '1px solid var(--bd)',
         borderRadius: '12px', overflow: 'hidden',
         boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
@@ -217,8 +217,12 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   const [submitError, setSubmitError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [editingImgIndex, setEditingImgIndex] = useState(null);
+  // Fix Bug-P1-006: 移动端软键盘高度，用于动态调整底部固定按钮位置避免遮挡
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   // Track all created Object URLs for cleanup
   const previewUrls = useRef([]);
+  // Fix Bug-P1-005: 同步锁防止 setState 异步性导致的重复提交竞态
+  const submitLock = useRef(false);
   const [f, setF] = useState({
     cat: null,       // category slug (required, to leaf/二级)
     catCustom: '',   // custom category name when cat === '__other__'
@@ -310,6 +314,22 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
 
   useEffect(() => { loadDaily(); }, [loadDaily]);
 
+  // Fix Bug-P1-006: 监听 visualViewport 变化，计算软键盘高度并动态调整底部按钮
+  useEffect(() => {
+    if (!isMobile || !window.visualViewport) return;
+    const onResize = () => {
+      const vv = window.visualViewport;
+      const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardHeight(offset);
+    };
+    window.visualViewport.addEventListener('resize', onResize);
+    window.visualViewport.addEventListener('scroll', onResize);
+    return () => {
+      window.visualViewport.removeEventListener('resize', onResize);
+      window.visualViewport.removeEventListener('scroll', onResize);
+    };
+  }, [isMobile]);
+
   const sv = (k, v) => {
     setF((p) => {
       if (p[k] === v) return p;
@@ -336,7 +356,9 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
     if (nonImg.length > 0) setSubmitError(tx.fileOnlyImg || 'Only image files are accepted');
     else setSubmitError('');
     const toAdd = img.slice(0, 6 - imgs.length);
-    
+    if (toAdd.length === 0) return;
+
+    const startIdx = imgs.length;
     // Add placeholder items with loading state
     const placeholders = toAdd.map((_, idx) => ({
       file: null,
@@ -348,14 +370,15 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
     
     // Process images
     for (let i = 0; i < toAdd.length; i++) {
+      const insertIdx = startIdx + i;
       try {
         const resized = await resizeImage(toAdd[i]);
         const preview = URL.createObjectURL(resized);
         previewUrls.current.push(preview);
         // Update the specific image with loaded data
         setImgs((p) => {
-          const idx = p.findIndex((item, j) => 
-            j >= imgs.length + i && item.loading === true
+          const idx = p.findIndex((item, j) =>
+            j === insertIdx && item.loading === true
           );
           if (idx !== -1) {
             return p.map((item, j) => 
@@ -368,7 +391,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
         console.error('Image processing error:', err);
         // Mark as error
         setImgs((p) => {
-          const idx = p.findIndex((item, j) => j >= imgs.length + i && item.loading === true);
+          const idx = p.findIndex((item, j) => j === insertIdx && item.loading === true);
           if (idx !== -1) {
             return p.map((item, j) => 
               j === idx ? { ...item, loading: false, error: true } : item
@@ -379,19 +402,30 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
       }
     }
   };
-  const rmImg = (i) => { 
-    // 清理预览URL
-    imgs[i]?.preview && URL.revokeObjectURL(imgs[i].preview);
-    setImgs((p) => p.filter((_, j) => j !== i)); 
-    setCover((c) => (c >= i && c > 0 ? c - 1 : c === i ? 0 : c)); 
+  const rmImg = (i) => {
+    setImgs((p) => {
+      const img = p[i];
+      if (img?.preview) URL.revokeObjectURL(img.preview);
+      const next = p.filter((_, j) => j !== i);
+      if (next.length === 0) setCover(0);
+      return next;
+    });
+    setCover((c) => {
+      if (c === i) return 0;
+      if (c > i) return c - 1;
+      return c;
+    });
   };
   const handleSaveEdit = (editedFile) => {
     if (editingImgIndex === null) return;
-    // 清理旧的预览URL
-    imgs[editingImgIndex]?.preview && URL.revokeObjectURL(imgs[editingImgIndex].preview);
-    // 创建新的预览URL
-    const preview = URL.createObjectURL(editedFile);
-    setImgs((prev) => prev.map((img, i) => i === editingImgIndex ? { file: editedFile, preview } : img));
+    const idx = editingImgIndex;
+    setImgs((prev) => {
+      const oldImg = prev[idx];
+      if (oldImg?.preview) URL.revokeObjectURL(oldImg.preview);
+      const preview = URL.createObjectURL(editedFile);
+      previewUrls.current.push(preview);
+      return prev.map((img, i) => i === idx ? { file: editedFile, preview, loading: false, error: false } : img);
+    });
     setEditingImgIndex(null);
   };
 
@@ -435,6 +469,20 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   const goNext = () => {
     setSubmitError('');
     setFieldErrors({});
+    if (step === 0) {
+      const fe = {};
+      if (!f.cat) fe.cat = lang === 'zh' ? '請選擇分類' : lang === 'vi' ? 'Vui lòng chọn danh mục' : 'Please select a category';
+      else if (f.cat === '__other__' && !f.catCustom.trim()) fe.cat = lang === 'zh' ? '請輸入自定義分類' : lang === 'vi' ? 'Vui lòng nhập danh mục tùy chỉnh' : 'Please enter custom category';
+      if (!f.ip) fe.ip = lang === 'zh' ? '請選擇 IP' : lang === 'vi' ? 'Vui lòng chọn IP' : 'Please select an IP';
+      else if (f.ip === '__other__' && !f.ipCustom.trim()) fe.ip = lang === 'zh' ? '請輸入自定義 IP' : lang === 'vi' ? 'Vui lòng nhập IP tùy chỉnh' : 'Please enter custom IP';
+      if (Object.keys(fe).length > 0) { setFieldErrors(fe); return; }
+    }
+    if (step === 1) {
+      const fe = {};
+      const validImgs = imgs.filter(img => img.file && !img.error && !img.loading);
+      if (validImgs.length === 0) fe.imgs = lang === 'zh' ? '請至少上傳一張有效圖片' : lang === 'vi' ? 'Vui lòng tải lên ít nhất một hình ảnh hợp lệ' : 'Please upload at least one valid image';
+      if (Object.keys(fe).length > 0) { setFieldErrors(fe); return; }
+    }
     if (step === 2) {
       const fe = {};
       const tr = validate(f.title, [required, isTitle], tx);
@@ -469,9 +517,11 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
   };
 
   const handleSubmit = async () => {
+    // Fix Bug-P1-005: 同步ref锁，避免 setUploading 异步性造成的快速连点竞态
+    if (submitLock.current) return;
     if (!user) { setSubmitError(tx.loginNav); return; }
     if (daily && daily.postsUsed >= daily.postsMax) { setSubmitError(tx.dailyPostFull); return; }
-    
+
     // Validate
     const fe = {};
     const tr = validate(f.title, [required, isTitle], tx);
@@ -495,6 +545,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
     if (Object.keys(fe).length > 0) { setFieldErrors(fe); return; }
 
     try {
+      submitLock.current = true;
       setUploading(true);
       setSubmitError('');
 
@@ -559,11 +610,12 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
         batch: allVariants.length > 1 ? allVariants : undefined,
       });
 
-      // Upload images to all created items
+      // Upload images to all created items (only valid, loaded images)
+      const validImgs = imgs.filter(img => img.file && !img.error && !img.loading);
       const createdItems = data.batch ? data.items : [data.item];
       for (const item of createdItems) {
-        for (let i = 0; i < imgs.length; i++) {
-          try { await api.uploadItemImage(item.id, imgs[i].file || imgs[i]); } catch (e) { console.error('Image upload failed:', e); }
+        for (const img of validImgs) {
+          try { await api.uploadItemImage(item.id, img.file); } catch (e) { console.error('Image upload failed:', e); }
         }
       }
       setOk(true);
@@ -573,6 +625,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
       setSubmitError(e.message || 'Submit failed, please try again');
     } finally {
       setUploading(false);
+      submitLock.current = false;
     }
   };
 
@@ -632,7 +685,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
       {isMobile && (
         <div style={{ position: 'fixed', top: '12px', left: '12px', right: '12px', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <button 
-            onClick={() => setStep((s) => Math.max(0, s - 1))}
+            onClick={() => { if (step > 0) setStep((s) => Math.max(0, s - 1)); else onViewBrowse && onViewBrowse(); }}
             style={{ 
               padding: '8px 14px', 
               background: 'rgba(255,255,255,0.06)', 
@@ -665,7 +718,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
           )}
         </div>
       )}
-      <div style={{ maxWidth: '660px', margin: '0 auto', padding: isMobile ? '16px' : '0', paddingTop: isMobile ? '60px' : '0' }}>
+      <div style={{ maxWidth: '660px', margin: '0 auto', padding: isMobile ? '16px' : '0', paddingTop: isMobile ? '60px' : '0', paddingBottom: isMobile ? '80px' : '0' }}>
         {/* Desktop: Back button + daily post count */}
         {!isMobile && (
           <div style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
@@ -894,22 +947,22 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
           {step === 1 && (
             <div style={{ animation: 'fadeIn 0.3s ease' }}>
               {imgs.length < 6 && (
-                <div onClick={() => uploadRef.current?.click()}
+                <label style={{
+                  border: `2px dashed ${drag ? 'var(--pink)' : 'var(--bd2)'}`, borderRadius: '16px',
+                  padding: '40px 20px', textAlign: 'center', cursor: 'pointer', display: 'block',
+                  background: drag ? 'rgba(255,0,144,0.05)' : 'var(--s2)',
+                  marginBottom: '16px', transition: 'all 0.2s',
+                  boxShadow: drag ? '0 0 20px rgba(255,0,144,0.15)' : 'none'
+                }}
                   onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
                   onDragLeave={() => setDrag(false)}
                   onDrop={(e) => { e.preventDefault(); setDrag(false); addImgs(e.dataTransfer.files); }}
-                  style={{
-                    border: `2px dashed ${drag ? 'var(--pink)' : 'var(--bd2)'}`, borderRadius: '16px',
-                    padding: '40px 20px', textAlign: 'center', cursor: 'pointer',
-                    background: drag ? 'rgba(255,0,144,0.05)' : 'var(--s2)',
-                    marginBottom: '16px', transition: 'all 0.2s',
-                    boxShadow: drag ? '0 0 20px rgba(255,0,144,0.15)' : 'none'
-                  }}>
+                >
                   <input type="file" accept="image/*" multiple ref={uploadRef} style={{ display: 'none' }} onChange={(e) => addImgs(e.target.files)} />
                   <div style={{ marginBottom: '10px', opacity: 0.4 }}><Icon name="camera" size={32} /></div>
                   <div style={{ fontSize: '14px', fontWeight: '700', marginBottom: '5px' }}>{tx.uploadEmpty}</div>
                   <div style={{ fontSize: '12px', color: 'var(--t3)' }}>{tx.uploadHint}</div>
-                </div>
+                </label>
               )}
               {imgs.length > 0 && (
                 <div style={{ marginBottom: '16px' }}>
@@ -1020,9 +1073,9 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                     style={{ flex: 1, padding: '10px 11px', background: 'var(--s2)', border: `1px solid ${fieldErrors.tagIn ? 'rgba(220,38,38,0.5)' : 'var(--bd)'}`, borderRadius: '9px', fontSize: '13px', color: 'var(--t1)', outline: 'none', fontFamily: 'inherit' }} />
                   <button onClick={addTag}
                     {...tactile}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.2)'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,0,144,0.1)'; e.currentTarget.style.transform = ''; }}
-                    style={{ padding: '10px 14px', background: 'rgba(255,0,144,0.1)', border: '1px solid rgba(255,0,144,0.22)', borderRadius: '9px', color: 'var(--pink)', fontSize: '14px', fontWeight: '700', cursor: 'pointer', transition: 'all 0.15s' }}>+</button>
+                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(99,102,241,0.2)'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(99,102,241,0.08)'; e.currentTarget.style.transform = ''; }}
+                    style={{ padding: '10px 14px', background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.25)', borderRadius: '9px', color: '#818cf8', fontSize: '14px', fontWeight: '700', cursor: 'pointer', transition: 'all 0.15s' }}>+</button>
                 </div>
                 {showFE('tagIn')}
               </div>
@@ -1033,7 +1086,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
               {/* ─── 商品列表（扁平布局，无外框）─── */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
                 <span style={{ fontSize: '12px', fontWeight: '700', color: 'var(--t1)' }}>
-                  {lang === 'zh' ? '📦 商品列表' : lang === 'vi' ? '📦 Danh sách sản phẩm' : '📦 Products'}
+                  {lang === 'zh' ? '商品列表' : lang === 'vi' ? 'Danh sách sản phẩm' : 'Products'}
                   <span style={{ color: 'var(--pink)', marginLeft: '4px' }}>({products.length}/10)</span>
                 </span>
                 {products.length < 10 && !uploading && (
@@ -1136,7 +1189,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                         </select>
                         <input
                           value={card.price || ''}
-                          onChange={(e) => setProducts(p => p.map((vv, j) => j === i ? { ...vv, price: e.target.value } : vv))}
+                          onChange={(e) => setProducts(p => p.map((vv, j) => j === i ? { ...vv, price: e.target.value.replace(/[^0-9.]/g, '') } : vv))}
                           type="text" inputMode="decimal"
                           placeholder="0.00"
                           onFocus={(e) => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' })}
@@ -1218,7 +1271,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
               {/* City & Address */}
               <div style={{ marginBottom: '18px', padding: '16px', background: 'var(--s2)', border: '1px solid var(--bd)', borderRadius: '12px' }}>
                 <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--pink)', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {lang === 'zh' ? '📍 交易位置' : lang === 'vi' ? '📍 Địa điểm giao dịch' : '📍 Trading Location'}
+                  {lang === 'zh' ? '交易位置' : lang === 'vi' ? 'Địa điểm giao dịch' : 'Trading Location'}
                 </div>
                 <label style={{ display: 'block', fontSize: '10.5px', fontWeight: '700', color: 'var(--t2)', marginBottom: '6px' }}>{tx.cityL} *</label>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
@@ -1338,7 +1391,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
                           )}
                         </div>
                       </div>
-                      <div style={{ flex: 1, minWidth: '150px' }}>
+                      <div style={{ flex: 1, minWidth: '150px', maxWidth: '600px' }}>
                         {/* Title */}
                         <div style={{ padding: '8px 0', borderBottom: '1px solid var(--bd)', fontSize: '13px' }}>
                           <span style={{ color: 'var(--t3)' }}>{lang === 'zh' ? '标题' : lang === 'vi' ? 'Tiêu đề' : 'Title'}</span>
@@ -1417,7 +1470,7 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
           {/* Desktop Navigation */}
           {!isMobile && (
             <div style={{ display: 'flex', gap: '9px', marginTop: '20px' }}>
-              {step > 0 && <GhostBtn onClick={() => setStep((s) => s - 1)} style={{ flex: '0 0 74px' }}>{tx.back2}</GhostBtn>}
+              {<GhostBtn onClick={() => { if (step > 0) setStep((s) => s - 1); else onViewBrowse && onViewBrowse(); }} style={{ flex: '0 0 74px' }}>{tx.back2}</GhostBtn>}
               <PinkBtn disabled={!canNext[step] || uploading || (step === 4 && daily && daily.postsUsed >= daily.postsMax)} onClick={() => { if (!canNext[step]) return; if (step === 4) handleSubmit(); else goNext(); }} style={{ flex: 1 }}>
                 {uploading ? <span className="spinner-sm" /> : (step === 4 && daily && daily.postsUsed >= daily.postsMax) ? tx.dailyPostFull : step === 4 ? tx.submitBtn : tx.next}
               </PinkBtn>
@@ -1428,17 +1481,19 @@ export default function PostPage({ lang, tx, onViewBrowse, categories, ips, tagD
 
       {/* Mobile: Bottom fixed next button */}
       {isMobile && (
-        <div style={{ 
-          position: 'fixed', 
-          bottom: 0, 
-          left: 0, 
-          right: 0, 
-          padding: '12px 16px 24px', 
+        <div style={{
+          position: 'fixed',
+          // Fix Bug-P1-006: 键盘弹起时按钮上移至键盘上方，避免被遮挡
+          bottom: keyboardHeight,
+          left: 0,
+          right: 0,
+          padding: '12px 16px 24px',
           background: 'linear-gradient(to top, rgba(8,8,8,0.98), rgba(8,8,8,0.9), transparent)',
           backdropFilter: 'blur(20px)',
           display: 'flex',
           justifyContent: 'center',
-          zIndex: 100
+          zIndex: 100,
+          transition: 'bottom 0.2s ease'
         }}>
           <button
             onClick={() => { if (!canNext[step] || uploading) return; if (step === 4) handleSubmit(); else goNext(); }}

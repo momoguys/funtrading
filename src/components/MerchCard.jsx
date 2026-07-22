@@ -27,7 +27,7 @@ function charDisplayName(ch, lang) {
 }
 
 /* ── Card badges: IP·Character + condition + officiality ── */
-function CardBadges({ item, lang, isInactive, ips }) {
+function CardBadges({ item, lang, isInactive, ips, onIpClick, onCategoryClick }) {
   const badges = [];
 
   // IP·Character chip
@@ -41,7 +41,9 @@ function CardBadges({ item, lang, isInactive, ips }) {
     badges.push({
       key: 'ip',
       label,
-      style: { bg: 'rgba(99,102,241,0.1)', color: '#a5b4fc', border: '1px solid rgba(129,140,248,0.18)' }
+      style: { bg: 'rgba(99,102,241,0.1)', color: '#a5b4fc', border: '1px solid rgba(129,140,248,0.18)' },
+      clickable: !!onIpClick && !!item.ipSlug,
+      onClick: () => onIpClick && onIpClick(item.ipSlug),
     });
   }
 
@@ -52,7 +54,9 @@ function CardBadges({ item, lang, isInactive, ips }) {
       badges.push({
         key: 'cond',
         label: lang === 'zh' ? st.label_zh : lang === 'vi' ? st.label_vi : st.label_en,
-        style: { bg: st.bg, color: st.c, border: `1px solid ${st.b}` }
+        style: { bg: st.bg, color: st.c, border: `1px solid ${st.b}` },
+        clickable: !!onCategoryClick,
+        onClick: () => onCategoryClick && onCategoryClick(item.conditionKey, 'condition'),
       });
     }
   }
@@ -64,7 +68,9 @@ function CardBadges({ item, lang, isInactive, ips }) {
       badges.push({
         key: 'off',
         label: lang === 'zh' ? ost.label_zh : lang === 'vi' ? ost.label_vi : ost.label_en,
-        style: { bg: ost.bg, color: ost.c, border: `1px solid ${ost.b}` }
+        style: { bg: ost.bg, color: ost.c, border: `1px solid ${ost.b}` },
+        clickable: false,
+        onClick: null,
       });
     }
   }
@@ -74,36 +80,55 @@ function CardBadges({ item, lang, isInactive, ips }) {
     if (item.cond) {
       badges.push({
         key: 'cond_old', label: item.cond,
-        style: { bg: 'rgba(5,150,105,0.15)', color: '#34d399', border: '1px solid rgba(52,211,153,0.25)' }
+        style: { bg: 'rgba(5,150,105,0.15)', color: '#34d399', border: '1px solid rgba(52,211,153,0.25)' },
+        clickable: false, onClick: null,
       });
     }
     if (item.type) {
       badges.push({
         key: 'type_old', label: item.type,
-        style: { bg: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.55)', border: '1px solid rgba(255,255,255,0.08)' }
+        style: { bg: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.55)', border: '1px solid rgba(255,255,255,0.08)' },
+        clickable: false, onClick: null,
       });
     }
   }
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', height: '42px', overflow: 'hidden' }}>
-      {badges.map((b) => (
-        <span key={b.key} style={{
-          display: 'inline-flex', alignItems: 'center',
-          fontSize: '9.5px', fontWeight: '700', letterSpacing: '0.04em',
-          padding: '3px 8px', borderRadius: '99px',
-          background: b.style.bg, color: b.style.color,
-          border: b.style.border,
-          transition: 'all 0.2s',
-          filter: isInactive ? 'grayscale(0.6)' : 'none',
-          opacity: isInactive ? 0.6 : 1,
-        }}>{b.label}</span>
-      ))}
+      {badges.map((b) => {
+        const TagEl = b.clickable ? 'button' : 'span';
+        return (
+          <TagEl
+            key={b.key}
+            onClick={b.clickable ? (e) => { e.stopPropagation(); b.onClick && b.onClick(); } : undefined}
+            style={{
+              display: 'inline-flex', alignItems: 'center',
+              fontSize: '9.5px', fontWeight: '700', letterSpacing: '0.04em',
+              padding: '3px 8px', borderRadius: '99px',
+              background: b.style.bg, color: b.style.color,
+              border: b.style.border,
+              transition: 'all 0.2s',
+              filter: isInactive ? 'grayscale(0.6)' : 'none',
+              opacity: isInactive ? 0.6 : 1,
+              cursor: b.clickable ? 'pointer' : 'default',
+              fontFamily: 'inherit',
+            }}
+            onMouseEnter={b.clickable ? (e) => {
+              e.currentTarget.style.transform = 'scale(1.05)';
+              e.currentTarget.style.filter = isInactive ? 'grayscale(0.6) brightness(1.2)' : 'brightness(1.2)';
+            } : undefined}
+            onMouseLeave={b.clickable ? (e) => {
+              e.currentTarget.style.transform = 'scale(1)';
+              e.currentTarget.style.filter = isInactive ? 'grayscale(0.6)' : 'none';
+            } : undefined}
+          >{b.label}</TagEl>
+        );
+      })}
     </div>
   );
 }
 
-function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit, onDelist, onDescEdit, favIds, onToggleFav, onRefresh, categories, ips, groupCount, groupImages, tagDefs, onTagClick }) {
+function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit, onDelist, onDescEdit, favIds, onToggleFav, onRefresh, categories, ips, groupCount, groupImages, tagDefs, onTagClick, onPriceClick, onIpClick, onCategoryClick }) {
   const isMobile = useMedia('(max-width: 640px)');
   const { user } = useAuth();
   const [hov, setHov] = useState(false);
@@ -226,9 +251,16 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
           <div style={{ position: 'absolute', inset: 0, transform: hov && !isInactive ? 'scale(1.03)' : 'scale(1)', transition: 'transform 0.35s cubic-bezier(0.33, 1, 0.68, 1)' }}>
             {/* Multi-image grid for grouped items */}
             {isInGroup && displayImages.length > 1 ? (
-              <div style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '1px' }}>
+              <div style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '3px', padding: '3px', background: 'rgba(0,0,0,0.25)' }}>
                 {displayImages.map((img, i) => (
-                  <div key={i} style={{ overflow: 'hidden', background: 'var(--s2)' }}>
+                  <div key={i} style={{
+                    overflow: 'hidden',
+                    background: 'var(--s2)',
+                    borderRadius: '8px',
+                    border: '1.5px solid rgba(255,255,255,0.1)',
+                    boxShadow: 'inset 0 0 24px rgba(0,0,0,0.18)',
+                    position: 'relative'
+                  }}>
                     {img ? (
                       <img 
                         src={img} 
@@ -273,16 +305,20 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
             background: 'linear-gradient(to top, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.15) 50%, transparent 100%)',
             pointerEvents: 'none', zIndex: 1 }} />
           
-          {/* Price display on image - semi-transparent rounded badge like reference */}
-          <div style={{
-            position: 'absolute', bottom: '10px', left: '10px', zIndex: 2,
-            fontSize: '16px', fontWeight: '800', color: '#fff',
-            background: 'rgba(0,0,0,0.55)',
-            backdropFilter: 'blur(6px)',
-            padding: '6px 14px', borderRadius: '12px', pointerEvents: 'none',
-            border: '1px solid rgba(255,255,255,0.1)',
-            textShadow: '0 1px 3px rgba(0,0,0,0.5)',
-          }}>{displayPrice}</div>
+          {/* Price display on image - non-clickable badge */}
+          <div
+            style={{
+              position: 'absolute', bottom: '10px', left: '10px', zIndex: 2,
+              fontSize: '16px', fontWeight: '800', color: '#fff',
+              background: 'rgba(0,0,0,0.55)',
+              backdropFilter: 'blur(6px)',
+              padding: '6px 14px', borderRadius: '12px',
+              pointerEvents: 'none',
+              border: '1px solid rgba(255,255,255,0.1)',
+              textShadow: '0 1px 3px rgba(0,0,0,0.5)',
+              cursor: 'default',
+            }}
+          >{displayPrice}</div>
 
           {/* Favorite button */}
           {user && !isOwner && !isDelisted && (
@@ -334,39 +370,52 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
               </span>
             )}
             {isInGroup && (
-              <span style={{ fontSize: '9.5px', fontWeight: '700', color: 'var(--pink)', background: 'rgba(255,0,144,0.1)', padding: '1px 7px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.18)' }}>
-                {groupCount} 件
+              <span style={{ fontSize: '9.5px', fontWeight: '700', color: 'var(--pink)', background: 'rgba(234,51,142,0.1)', padding: '1px 7px', borderRadius: '99px', border: '1px solid rgba(234,51,142,0.18)' }}>
+                {groupCount} items
               </span>
             )}
           </div>
-          {/* IP名称-系列 label + Fav tag */}
-          <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-            <div title={(() => {
+          {/* IP label - left-aligned with title, no extra padding */}
+          <div style={{ marginBottom: '6px' }}>
+            {(() => {
               const ipObj = item.ipSlug ? findIp(ips, item.ipSlug) : null;
               const ipName = ipObj ? ipDisplayName(ipObj, lang) : '';
               const series = item.series || '';
-              if (ipName && series) return `${ipName} - ${series}`;
-              if (ipName) return ipName;
-              if (series) return series;
-              return '-';
-            })()} style={{
-              fontSize: '10px', fontWeight: '800', letterSpacing: '0.07em',
-              color: isInactive ? 'var(--t3)' : 'var(--pink)',
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-            }}>{(() => {
-              const ipObj = item.ipSlug ? findIp(ips, item.ipSlug) : null;
-              const ipName = ipObj ? ipDisplayName(ipObj, lang) : '';
-              const series = item.series || '';
-              if (ipName && series) return `${ipName} - ${series}`;
-              if (ipName) return ipName;
-              if (series) return series;
-              return '-';
-            })()}</div>
-            {isFav && (
-              <span style={{ fontSize: '8.5px', fontWeight: '700', color: '#ff1493', background: 'rgba(255,0,144,0.08)', padding: '1px 7px', borderRadius: '99px', border: '1px solid rgba(255,0,144,0.18)', flexShrink: 0 }}>
-                {tx.favTag}
-              </span>
-            )}
+              const label = ipName && series ? `${ipName} - ${series}` : (ipName || series || '-');
+              const clickable = !!onIpClick && !!item.ipSlug;
+              const TagEl = clickable ? 'button' : 'div';
+              return (
+                <TagEl
+                  title={clickable ? (tx?.filterByIp || '按 IP 篩選') : (ipName && series ? `${ipName} - ${series}` : (ipName || series || '-'))}
+                  onClick={clickable ? (e) => { e.stopPropagation(); onIpClick(item.ipSlug); } : undefined}
+                  style={{
+                    fontSize: '10px', fontWeight: '800', letterSpacing: '0.07em',
+                    color: isInactive ? 'var(--t3)' : 'var(--pink)',
+                    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                    background: 'transparent',
+                    border: clickable ? '1px solid transparent' : 'none',
+                    padding: '0',
+                    margin: '0',
+                    borderRadius: clickable ? '6px' : '0',
+                    cursor: clickable ? 'pointer' : 'default',
+                    transition: 'all 0.15s',
+                    fontFamily: 'inherit',
+                    display: 'inline-block',
+                    lineHeight: 1.2,
+                  }}
+                  onMouseEnter={clickable ? (e) => {
+                    e.currentTarget.style.background = 'rgba(234,51,142,0.12)';
+                    e.currentTarget.style.borderColor = 'rgba(234,51,142,0.3)';
+                    e.currentTarget.style.padding = '0 6px';
+                  } : undefined}
+                  onMouseLeave={clickable ? (e) => {
+                    e.currentTarget.style.background = 'transparent';
+                    e.currentTarget.style.borderColor = 'transparent';
+                    e.currentTarget.style.padding = '0';
+                  } : undefined}
+                >{label}</TagEl>
+              );
+            })()}
           </div>
 
           {/* Title */}
@@ -376,15 +425,6 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
               color: isInactive ? 'var(--t3)' : 'var(--t1)',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
             }}>{item.title}</div>
-            <div style={{
-              fontSize: '9.5px', color: 'var(--t3)',
-              fontFamily: item.pid ? "'SF Mono', 'Fira Code', monospace" : 'inherit',
-              marginTop: '3px', opacity: hov ? 0.55 : 0,
-              maxHeight: hov ? '18px' : '0', overflow: 'hidden',
-              transition: 'opacity 0.2s, max-height 0.2s',
-            }}>
-              {item.pid || '\u00A0'}
-            </div>
           </div>
 
           {/* Tags - single row with overflow handling (always reserve height for consistency) */}
@@ -480,7 +520,7 @@ function MerchCardImpl({ item, tx, lang, onContact, onView, onViewSeller, onEdit
 
           {/* Badges: IP·Character + condition + officiality */}
           <div className="hide-mobile" style={{ marginBottom: '10px' }}>
-            <CardBadges item={item} lang={lang} isInactive={isInactive} ips={ips} />
+            <CardBadges item={item} lang={lang} isInactive={isInactive} ips={ips} onIpClick={onIpClick} onCategoryClick={onCategoryClick} />
           </div>
 
 
@@ -598,6 +638,10 @@ export const MerchCard = memo(MerchCardImpl, (prev, next) => {
     && prev.onEdit === next.onEdit
     && prev.onDelist === next.onDelist
     && prev.onLocationClick === next.onLocationClick
+    && prev.onTagClick === next.onTagClick
+    && prev.onPriceClick === next.onPriceClick
+    && prev.onIpClick === next.onIpClick
+    && prev.onCategoryClick === next.onCategoryClick
     && prev.tx === next.tx
     && prev.lang === next.lang
     && prev.tagDefs === next.tagDefs

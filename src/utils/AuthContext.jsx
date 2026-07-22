@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { api } from '../utils/api';
+import { api, setCacheUser } from '../utils/api';
 
 const AuthContext = createContext(null);
 
@@ -11,6 +11,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const onAuthFail = () => {
       // 清除前端状态，不调用 api.logout() 避免循环
+      setCacheUser(null);
       setUser(null);
     };
     window.addEventListener('funoshi-auth-fail', onAuthFail);
@@ -22,9 +23,11 @@ export function AuthProvider({ children }) {
     // The backend will read the httpOnly cookie automatically
     api.me()
       .then((data) => {
+        setCacheUser(data.user?.id || null);
         setUser(data.user);
       })
       .catch(() => {
+        setCacheUser(null);
         setUser(null);
       })
       .finally(() => setLoading(false));
@@ -32,12 +35,14 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password, rememberMe) => {
     const data = await api.login({ email, password, rememberMe });
+    setCacheUser(data.user?.id || null);
     setUser(data.user);
     return data.user;
   }, []);
 
   const register = useCallback(async (body) => {
     const data = await api.register(body);
+    setCacheUser(data.user?.id || null);
     setUser(data.user);
     return data.user;
   }, []);
@@ -47,12 +52,14 @@ export function AuthProvider({ children }) {
     try {
       await api.logout();
     } catch { /* ignore */ }
+    setCacheUser(null);
     setUser(null);
   }, []);
 
   const refreshUser = useCallback(async () => {
     try {
       const data = await api.me();
+      setCacheUser(data.user?.id || null);
       setUser(data.user);
     } catch { /* ignore */ }
   }, []);
